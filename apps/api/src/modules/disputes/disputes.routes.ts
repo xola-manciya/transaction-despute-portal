@@ -1,3 +1,142 @@
-import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import { DisputesService } from './disputes.service.js';
+import {
+  CreateDisputeSchema,
+  DisputeResponseSchema,
+  DisputeListQuerySchema,
+  DisputeListResponseSchema,
+  DisputeDetailResponseSchema,
+  UpdateDisputeStatusSchema,
+  RequestMoreInfoSchema,
+} from './disputes.schema.js';
+import { authenticate, requireRole } from '../../shared/guards.js';
 
-export const routes: FastifyPluginAsync = async (_fastify) => {};
+export const routes: FastifyPluginAsyncZod = async (fastify) => {
+  const disputesService = new DisputesService(fastify.db, fastify.redis);
+
+  // ── POST /api/disputes ─────────────────────────────────────────────────────
+  fastify.post(
+    '/',
+    {
+      preHandler: [authenticate, requireRole('CUSTOMER')],
+      schema: {
+        body: CreateDisputeSchema,
+        response: { 201: DisputeResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Raise a new dispute',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request, reply) => {
+      const dispute = await disputesService.create(request.user.id, request.body);
+      return reply.status(201).send(dispute);
+    },
+  );
+
+  // ── GET /api/disputes ──────────────────────────────────────────────────────
+  fastify.get(
+    '/',
+    {
+      preHandler: [authenticate],
+      schema: {
+        querystring: DisputeListQuerySchema,
+        response: { 200: DisputeListResponseSchema },
+        tags: ['Disputes'],
+        summary: 'List disputes (CUSTOMER: own only; AGENT/ADMIN: all)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.list(request.user.id, request.user.role, request.query);
+    },
+  );
+
+  // ── GET /api/disputes/:id ──────────────────────────────────────────────────
+  fastify.get(
+    '/:id',
+    {
+      preHandler: [authenticate],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        response: { 200: DisputeDetailResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Get dispute detail + history (CUSTOMER: own only)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.getById(request.user.id, request.user.role, request.params.id);
+    },
+  );
+
+  // ── PATCH /api/disputes/:id/status ────────────────────────────────────────
+  fastify.patch(
+    '/:id/status',
+    {
+      preHandler: [authenticate, requireRole('AGENT', 'ADMIN')],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        body: UpdateDisputeStatusSchema,
+        response: { 200: DisputeResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Update dispute status (AGENT/ADMIN)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.updateStatus(
+        request.user.id,
+        request.user.role,
+        request.params.id,
+        request.body,
+      );
+    },
+  );
+
+  // ── POST /api/disputes/:id/request-info ───────────────────────────────────
+  fastify.post(
+    '/:id/request-info',
+    {
+      preHandler: [authenticate, requireRole('AGENT', 'ADMIN')],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        body: RequestMoreInfoSchema,
+        response: { 200: DisputeResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Request more information from the customer',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.requestMoreInfo(
+        request.user.id,
+        request.user.role,
+        request.params.id,
+        request.body,
+      );
+    },
+  );
+
+  // ── POST /api/disputes/:id/assign ─────────────────────────────────────────
+  fastify.post(
+    '/:id/assign',
+    {
+      preHandler: [authenticate, requireRole('AGENT', 'ADMIN')],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        response: { 200: DisputeResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Assign a dispute to the calling agent (PENDING → UNDER_REVIEW)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.assignToAgent(
+        request.user.id,
+        request.user.role,
+        request.params.id,
+      );
+    },
+  );
+};
