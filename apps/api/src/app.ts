@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
+import { sql } from 'drizzle-orm';
 import { config } from './shared/config.js';
 
 // Plugins
@@ -12,6 +13,8 @@ import rateLimitPlugin from './plugins/rate-limit.js';
 import swaggerPlugin from './plugins/swagger.js';
 import metricsPlugin from './plugins/metrics.js';
 import errorHandlerPlugin from './plugins/error-handler.js';
+import cookiePlugin from './plugins/cookie.js';
+import minioPlugin from './plugins/minio.js';
 
 // Module routes
 import { routes as authRoutes } from './modules/auth/auth.routes.js';
@@ -38,16 +41,48 @@ export async function buildApp() {
   await fastify.register(drizzlePlugin);
   await fastify.register(redisPlugin);
   await fastify.register(corsPlugin);
+  await fastify.register(cookiePlugin);
   await fastify.register(jwtPlugin);
   await fastify.register(multipartPlugin);
   await fastify.register(rateLimitPlugin);
   await fastify.register(swaggerPlugin);
   await fastify.register(metricsPlugin);
+  await fastify.register(minioPlugin);
   await fastify.register(errorHandlerPlugin);
 
   // Health check — no auth required
-  fastify.get('/health', { logLevel: 'silent' }, async () => {
-    return { status: 'ok', db: true, redis: true, minio: true };
+  fastify.get('/health', { logLevel: 'silent' }, async (_, reply) => {
+    const checks = { db: false, redis: false, minio: false };
+
+    // PostgreSQL
+    try {
+      await fastify.db.execute(sql`SELECT 1`);
+      checks.db = true;
+    } catch {
+      // db stays false
+    }
+
+    // Redis
+    try {
+      const pong = await fastify.redis.ping();
+      checks.redis = pong === 'PONG';
+    } catch {
+      // redis stays false
+    }
+
+    // MinIO — HeadBucket on the dispute-documents bucket
+    try {
+      const { HeadBucketCommand } = await import('@aws-sdk/client-s3');
+      await fastify.s3.send(new HeadBucketCommand({ Bucket: config.STORAGE_BUCKET }));
+      checks.minio = true;
+    } catch {
+      // minio stays false
+    }
+
+    const allHealthy = checks.db && checks.redis && checks.minio;
+    return reply
+      .status(allHealthy ? 200 : 503)
+      .send({ status: allHealthy ? 'ok' : 'degraded', ...checks });
   });
 
   // Module routes under /api prefix
