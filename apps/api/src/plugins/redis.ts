@@ -10,7 +10,12 @@ declare module 'fastify' {
 }
 
 const redisPlugin: FastifyPluginAsync = async (fastify) => {
-  const redis = new Redis(config.REDIS_URL);
+  const redis = new Redis(config.REDIS_URL, { lazyConnect: false });
+  // Prevent unhandled 'error' events from crashing the process when
+  // Redis is temporarily unreachable (e.g. during tests or cold start).
+  redis.on('error', (err) => {
+    fastify.log.error({ err }, 'Redis connection error');
+  });
   fastify.decorate('redis', redis);
 
   fastify.addHook('onClose', async () => {
