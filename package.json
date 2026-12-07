@@ -1,0 +1,19 @@
+{
+  "name": "transaction-despute-portal",
+  "version": "1.0.0",
+  "description": "Transaction Dispute Portal — monorepo root",
+  "private": true,
+  "scripts": {
+    "dev": "docker compose up",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter api db:migrate",
+    "db:seed": "pnpm --filter api db:seed"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.25.0"
+}
