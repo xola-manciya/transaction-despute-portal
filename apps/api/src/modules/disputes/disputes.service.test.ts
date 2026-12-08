@@ -247,9 +247,10 @@ describe('DisputesService', () => {
         status: 'RESOLVED',
       });
 
-      // history insert + notification insert = 2 calls to db.insert
-      expect(mockDb.insert).toHaveBeenCalledTimes(2);
-      expect(mockRedis.publish).toHaveBeenCalledOnce();
+      // history insert + notification insert + outbox_events insert = 3 calls
+      expect(mockDb.insert).toHaveBeenCalledTimes(3);
+      // redis.publish is now handled by OutboxRelay, not the service directly
+      expect(mockRedis.publish).not.toHaveBeenCalled();
     });
 
     it('errors are AppError instances', async () => {

@@ -29,6 +29,13 @@
       "when": 1796727272876,
       "tag": "0003_brainy_thena",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796730112694,
+      "tag": "0004_breezy_machine_man",
+      "breakpoints": true
     }
   ]
 }

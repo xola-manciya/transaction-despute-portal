@@ -5,12 +5,12 @@ import {
   transactions,
   accounts,
   notifications,
+  outboxEvents,
 } from '../../db/schema.js';
 import type { Db } from '../../db/index.js';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
 import { assertValidTransition } from './disputes.state-machine.js';
-import { publishNotification } from '../notifications/notifications.helper.js';
 import type {
   CreateDispute,
   DisputeResponse,
@@ -82,27 +82,35 @@ export class DisputesService {
 
   // ── Private helpers ─────────────────────────────────────────────────────────
 
-  private async createNotification(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private async enqueueNotification(
+    tx: any,
     userId: string,
     disputeId: string,
     title: string,
     body: string,
   ): Promise<void> {
-    const [notification] = await this.db
+    const [notification] = await tx
       .insert(notifications)
       .values({ userId, title, body, disputeId })
       .returning();
 
     if (notification) {
-      await publishNotification(this.redis, userId, {
-        id: notification.id,
-        title: notification.title,
-        body: notification.body,
-        disputeId: notification.disputeId ?? null,
-        createdAt:
-          notification.createdAt instanceof Date
-            ? notification.createdAt.toISOString()
-            : String(notification.createdAt),
+      await tx.insert(outboxEvents).values({
+        eventType: 'NOTIFICATION_PUSH',
+        payload: {
+          userId,
+          notification: {
+            id: notification.id,
+            title: notification.title,
+            body: notification.body,
+            disputeId: notification.disputeId ?? null,
+            createdAt:
+              notification.createdAt instanceof Date
+                ? notification.createdAt.toISOString()
+                : String(notification.createdAt),
+          },
+        },
       });
     }
   }
@@ -148,7 +156,7 @@ export class DisputesService {
       );
     }
 
-    // Insert dispute + initial history atomically
+    // Insert dispute + history + outbox notification atomically
     const newDispute = await this.db.transaction(async (tx) => {
       const [created] = await tx
         .insert(disputes)
@@ -173,17 +181,16 @@ export class DisputesService {
         note: 'Dispute created',
       });
 
+      await this.enqueueNotification(
+        tx,
+        userId,
+        created.id,
+        'Dispute submitted',
+        'Your dispute has been submitted and is pending review.',
+      );
+
       return created;
     });
-
-    // Notification is a side effect — outside the transaction so a Redis failure
-    // doesn't roll back the successfully persisted dispute
-    await this.createNotification(
-      userId,
-      newDispute.id,
-      'Dispute submitted',
-      'Your dispute has been submitted and is pending review.',
-    );
 
     return toDisputeResponse(newDispute);
   }
@@ -322,7 +329,7 @@ export class DisputesService {
       setValues.agentNote = dto.comment;
     }
 
-    // Update dispute + history atomically
+    // Update dispute + history + outbox notification atomically
     const updated = await this.db.transaction(async (tx) => {
       const [result] = await tx
         .update(disputes)
@@ -342,20 +349,17 @@ export class DisputesService {
         note: dto.comment ?? null,
       });
 
+      if (dto.status === 'RESOLVED' || dto.status === 'REJECTED') {
+        const title = dto.status === 'RESOLVED' ? 'Dispute resolved' : 'Dispute rejected';
+        const body =
+          dto.status === 'RESOLVED'
+            ? 'Your dispute has been resolved in your favour.'
+            : `Your dispute has been rejected.${dto.comment ? ` Note: ${dto.comment}` : ''}`;
+        await this.enqueueNotification(tx, dispute.userId, disputeId, title, body);
+      }
+
       return result;
     });
-
-    // Notifications outside the transaction (Redis failure must not roll back the status update)
-    if (dto.status === 'RESOLVED' || dto.status === 'REJECTED') {
-      const title =
-        dto.status === 'RESOLVED' ? 'Dispute resolved' : 'Dispute rejected';
-      const body =
-        dto.status === 'RESOLVED'
-          ? 'Your dispute has been resolved in your favour.'
-          : `Your dispute has been rejected.${dto.comment ? ` Note: ${dto.comment}` : ''}`;
-
-      await this.createNotification(dispute.userId, disputeId, title, body);
-    }
 
     return toDisputeResponse(updated);
   }
@@ -400,15 +404,16 @@ export class DisputesService {
         note: dto.message,
       });
 
+      await this.enqueueNotification(
+        tx,
+        dispute.userId,
+        disputeId,
+        'More information requested',
+        `The agent has requested additional information: ${dto.message}`,
+      );
+
       return result;
     });
-
-    await this.createNotification(
-      dispute.userId,
-      disputeId,
-      'More information requested',
-      `The agent has requested additional information: ${dto.message}`,
-    );
 
     return toDisputeResponse(updated);
   }

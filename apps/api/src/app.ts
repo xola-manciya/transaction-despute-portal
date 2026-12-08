@@ -25,6 +25,7 @@ import { routes as disputesRoutes } from './modules/disputes/disputes.routes.js'
 import { routes as documentsRoutes } from './modules/documents/documents.routes.js';
 import { routes as agentRoutes } from './modules/agent/agent.routes.js';
 import { routes as notificationsRoutes } from './modules/notifications/notifications.routes.js';
+import { OutboxRelay } from './workers/outbox-relay.js';
 
 export async function buildApp() {
   const fastify = Fastify({
@@ -95,6 +96,10 @@ export async function buildApp() {
   await fastify.register(documentsRoutes, { prefix: '/api/disputes' });
   await fastify.register(agentRoutes, { prefix: '/api/agent' });
   await fastify.register(notificationsRoutes, { prefix: '/api/notifications' });
+
+  const relay = new OutboxRelay(fastify.db, fastify.redis, fastify.log);
+  fastify.addHook('onReady', async () => { relay.start(); });
+  fastify.addHook('onClose', async () => { relay.stop(); });
 
   return fastify;
 }

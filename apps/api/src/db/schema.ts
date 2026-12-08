@@ -9,6 +9,7 @@ import {
   integer,
   numeric,
   index,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
@@ -185,5 +186,22 @@ export const notifications = pgTable(
       table.read,
       table.createdAt,
     ),
+  ],
+);
+
+export const outboxEvents = pgTable(
+  'outbox_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventType: varchar('event_type', { length: 50 }).notNull(),
+    payload: jsonb('payload').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    processedAt: timestamp('processed_at'),
+    failedAt: timestamp('failed_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    // Relay query: WHERE processedAt IS NULL ORDER BY createdAt
+    index('outbox_unprocessed_idx').on(table.processedAt, table.createdAt),
   ],
 );
