@@ -32,7 +32,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
     (payload, options) =>
       fastify.jwt.sign(payload as Parameters<typeof fastify.jwt.sign>[0], options ?? {}),
   );
-  const mfaService = new MfaService(fastify.db);
+  const mfaService = new MfaService(fastify.db, fastify.redis);
 
   // ── POST /api/auth/register ───────────────────────────────────────────────
   fastify.post(

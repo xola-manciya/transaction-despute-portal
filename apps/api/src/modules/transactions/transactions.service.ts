@@ -101,16 +101,20 @@ export class TransactionsService {
         .where(and(...cursorConditions))
         .limit(1);
 
-      if (cursorRow) {
-        // Return rows that are chronologically before the cursor row.
-        // For rows sharing the same timestamp, use id as a stable tie-breaker.
-        conditions.push(
-          or(
-            lt(transactions.date, cursorRow.date),
-            and(eq(transactions.date, cursorRow.date), lt(transactions.id, cursor))!,
-          )!,
-        );
+      // L-02: Reject an unrecognised or un-owned cursor instead of silently
+      // restarting from page 1.
+      if (!cursorRow) {
+        throw new AppError(400, 'INVALID_CURSOR', 'Cursor is not valid or does not belong to you');
       }
+
+      // Return rows that are chronologically before the cursor row.
+      // For rows sharing the same timestamp, use id as a stable tie-breaker.
+      conditions.push(
+        or(
+          lt(transactions.date, cursorRow.date),
+          and(eq(transactions.date, cursorRow.date), lt(transactions.id, cursor))!,
+        )!,
+      );
     }
 
     // ── Main query (fetch limit + 1 to determine hasMore) ──────────────────

@@ -61,6 +61,26 @@ jobs:
           cache-to: type=gha,mode=max
 
       # ── Deploy ────────────────────────────────────────────────────────────────
+      # H-09: Run migrations before updating the ECS services so the schema is
+      # in place before any new API replica starts serving traffic.
+      # Requires secrets: ECS_MIGRATE_TASK_DEF, ECS_SUBNET_ID, ECS_SG_ID
+      - name: Run database migrations
+        run: |
+          TASK_ARN=$(aws ecs run-task \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --task-definition ${{ secrets.ECS_MIGRATE_TASK_DEF }} \
+            --launch-type FARGATE \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ secrets.ECS_SUBNET_ID }}],securityGroups=[${{ secrets.ECS_SG_ID }}],assignPublicIp=DISABLED}" \
+            --query 'tasks[0].taskArn' --output text)
+          aws ecs wait tasks-stopped \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --tasks "$TASK_ARN"
+          EXIT=$(aws ecs describe-tasks \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          [ "$EXIT" = "0" ] || { echo "Migration failed (exit $EXIT)"; exit 1; }
+
       - name: Deploy API to ECS
         run: |
           aws ecs update-service \

@@ -1,15 +1,23 @@
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import { eq } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
 import { users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import type { Db } from '../../db/index.js';
 
 // Allow 1-step (30 second) clock drift on each side
 const WINDOW = 1;
+const STEP_SECONDS = 30;
+// TTL covers the full valid window so a replayed code is blocked until all
+// steps in the window have rolled over.
+const STEP_TTL_SECONDS = (2 * WINDOW + 1) * STEP_SECONDS; // 90 s
 
 export class MfaService {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly redis: Redis,
+  ) {}
 
   async generateSecret(userId: string): Promise<string> {
     const secretObj = speakeasy.generateSecret({ length: 20 });
@@ -91,12 +99,36 @@ export class MfaService {
       .where(eq(users.id, userId))
       .limit(1);
     if (!user?.mfaEnabled || !user.mfaSecret) return false;
-    return speakeasy.totp.verify({
-      secret: user.mfaSecret,
-      encoding: 'base32',
-      token: code,
-      window: WINDOW,
-    });
+
+    // M-04: Find the exact time step that produced this code so we can record
+    // it and reject any replay within the validity window.
+    const stepNow = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+    let matchedStep: number | null = null;
+    for (let delta = -WINDOW; delta <= WINDOW; delta++) {
+      const step = stepNow + delta;
+      const matches = !!speakeasy.totp.verify({
+        secret: user.mfaSecret,
+        encoding: 'base32',
+        token: code,
+        step: STEP_SECONDS,
+        time: step * STEP_SECONDS,
+        window: 0, // exact step only — we iterate ourselves
+      });
+      if (matches) { matchedStep = step; break; }
+    }
+
+    if (matchedStep === null) return false;
+
+    // Atomically record the used step.  SET NX returns 'OK' on first use and
+    // null if the key already exists (replay).
+    const stored = await this.redis.set(
+      `mfa:step:${userId}:${matchedStep}`,
+      '1',
+      'EX',
+      STEP_TTL_SECONDS,
+      'NX',
+    );
+    return stored !== null;
   }
 
   async getMfaStatus(userId: string): Promise<boolean> {

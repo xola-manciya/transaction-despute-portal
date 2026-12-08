@@ -115,9 +115,13 @@ export async function buildApp() {
   await fastify.register(agentRoutes, { prefix: '/api/v1/agent' });
   await fastify.register(notificationsRoutes, { prefix: '/api/v1/notifications' });
 
-  const relay = new OutboxRelay(fastify.db, fastify.redis, fastify.log);
-  fastify.addHook('onReady', async () => { relay.start(); });
-  fastify.addHook('onClose', async () => { relay.stop(); });
+  // M-08: Only start the relay when OUTBOX_RELAY_ENABLED=true so it runs in
+  // exactly one dedicated process instead of every API replica.
+  if (config.OUTBOX_RELAY_ENABLED) {
+    const relay = new OutboxRelay(fastify.db, fastify.redis, fastify.log);
+    fastify.addHook('onReady', async () => { relay.start(); });
+    fastify.addHook('onClose', async () => { relay.stop(); });
+  };
 
   return fastify;
 }

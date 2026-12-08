@@ -26,6 +26,9 @@ const envSchema = z.object({
   GRAFANA_ADMIN_PASSWORD: z.string().min(8),
   // Leave empty in dev; set a secret in production to protect /metrics
   METRICS_TOKEN: z.string().optional(),
+  // M-08: Only the dedicated worker process should run the outbox relay so that
+  // it does not start in every API replica.  Defaults to false.
+  OUTBOX_RELAY_ENABLED: z.coerce.boolean().default(false),
 });
 
 const result = envSchema.safeParse(process.env);

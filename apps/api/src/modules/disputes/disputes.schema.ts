@@ -70,7 +70,7 @@ export const DisputeDetailResponseSchema = z.object({
 export const DisputeListQuerySchema = z.object({
   status: DisputeStatusEnum.optional(),
   cursor: z.string().uuid().optional(), // CUSTOMER cursor-based pagination
-  page: z.coerce.number().int().min(1).default(1), // AGENT/ADMIN offset-based
+  page: z.coerce.number().int().min(1).max(10_000).default(1), // AGENT/ADMIN offset-based
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 

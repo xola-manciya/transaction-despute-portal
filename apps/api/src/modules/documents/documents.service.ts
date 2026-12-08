@@ -1,5 +1,5 @@
-﻿import { eq, and } from 'drizzle-orm';
-import { PassThrough } from 'node:stream';
+﻿import { eq, and, sql } from 'drizzle-orm';
+import { Transform } from 'node:stream';
 import type { Readable } from 'node:stream';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -14,6 +14,25 @@ import type { Role } from '../../shared/types.js';
 const ALLOWED_CONTENT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 const PRESIGNED_URL_EXPIRY = 3600; // 1 hour in seconds
+// M-06: Maximum documents per dispute (per product spec)
+const MAX_DOCS_PER_DISPUTE = 3;
+
+// M-05: Validate magic bytes against the declared content-type to prevent a
+// client from disguising one file format as another.
+function checkMagicBytes(contentType: string, buf: Buffer): boolean {
+  if (contentType === 'image/jpeg') {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (contentType === 'image/png') {
+    return buf.length >= 8 &&
+      buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+      buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  }
+  if (contentType === 'application/pdf') {
+    return buf.length >= 4 && buf.toString('ascii', 0, 4) === '%PDF';
+  }
+  return false;
+}
 
 export class DocumentsService {
   constructor(
@@ -50,12 +69,43 @@ export class DocumentsService {
       throw new AppError(403, 'FORBIDDEN', 'You do not have access to this dispute');
     }
 
-    // Validate content type
+    // L-03: Do not echo the user-supplied content-type back in the error message.
     if (!ALLOWED_CONTENT_TYPES.includes(file.contentType as (typeof ALLOWED_CONTENT_TYPES)[number])) {
       throw new AppError(
         415,
         'UNSUPPORTED_MEDIA_TYPE',
-        `Content type ${file.contentType} is not allowed. Accepted: ${ALLOWED_CONTENT_TYPES.join(', ')}`,
+        `Accepted content types: ${ALLOWED_CONTENT_TYPES.join(', ')}`,
+      );
+    }
+
+    // M-05: Peek at the first chunk to validate magic bytes before uploading.
+    // The stream is in paused mode; adding a listener switches it to flowing
+    // mode and we immediately pause it again after receiving the first chunk.
+    const firstChunk = await new Promise<Buffer>((resolve, reject) => {
+      file.body.once('data', (chunk: Buffer | string) => {
+        file.body.pause();
+        resolve(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+      });
+      file.body.once('error', reject);
+      file.body.once('end', () => resolve(Buffer.alloc(0)));
+    });
+
+    if (firstChunk.length > 0 && !checkMagicBytes(file.contentType, firstChunk)) {
+      file.body.resume(); // drain to prevent multipart hanging
+      throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'File content does not match the declared content type');
+    }
+
+    // M-06: Enforce the per-dispute document cap before uploading anything.
+    const [countResult] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(disputeDocuments)
+      .where(eq(disputeDocuments.disputeId, disputeId));
+    if ((countResult?.count ?? 0) >= MAX_DOCS_PER_DISPUTE) {
+      file.body.resume();
+      throw new AppError(
+        422,
+        'DOCUMENT_LIMIT_REACHED',
+        `A dispute may have at most ${MAX_DOCS_PER_DISPUTE} documents`,
       );
     }
 
@@ -69,34 +119,50 @@ export class DocumentsService {
     const fileId = crypto.randomUUID();
     const s3Key = `disputes/${disputeId}/${fileId}.${ext}`;
 
-    // Stream file to S3 while counting bytes (never buffer the whole file)
+    // M-05: Stream through a Transform that counts bytes and aborts the upload
+    // mid-stream if the size limit is exceeded — no S3 bandwidth wasted on
+    // files that will be rejected.
+    const abortController = new AbortController();
     let byteCount = 0;
-    const countingStream = new PassThrough();
-    countingStream.on('data', (chunk: Buffer) => {
-      byteCount += chunk.length;
+    let sizeError: AppError | null = null;
+
+    const bodyTransform = new Transform({
+      transform(chunk: unknown, _enc: BufferEncoding, cb: (err?: Error | null) => void) {
+        byteCount += (chunk as Buffer).length;
+        if (byteCount > MAX_FILE_SIZE) {
+          sizeError ??= new AppError(413, 'FILE_TOO_LARGE', 'File exceeds the maximum size of 10 MB');
+          abortController.abort(sizeError);
+          cb(sizeError);
+          return;
+        }
+        this.push(chunk);
+        cb();
+      },
     });
-    file.body.pipe(countingStream);
 
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: config.S3_BUCKET,
-        Key: s3Key,
-        Body: countingStream,
-        ContentType: file.contentType,
-      }),
-    );
+    // Write the peeked first chunk then pipe the rest of the body stream.
+    // bodyTransform buffers the pushed data until the S3 SDK reads it.
+    if (firstChunk.length > 0) bodyTransform.write(firstChunk);
+    file.body.pipe(bodyTransform); // also resumes file.body
 
-    // Enforce size limit after upload
-    if (byteCount > MAX_FILE_SIZE) {
-      // Clean up oversized upload
-      try {
-        await this.s3.send(
-          new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: s3Key }),
-        );
-      } catch {
-        // best-effort cleanup
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: config.S3_BUCKET,
+          Key: s3Key,
+          Body: bodyTransform,
+          ContentType: file.contentType,
+        }),
+        { abortSignal: abortController.signal },
+      );
+    } catch (err) {
+      if (sizeError) {
+        await this.s3
+          .send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: s3Key }))
+          .catch(() => {});
+        throw sizeError;
       }
-      throw new AppError(413, 'FILE_TOO_LARGE', 'File exceeds the maximum size of 10 MB');
+      throw err;
     }
 
     // L-07: Strip characters that have special meaning in paths or could

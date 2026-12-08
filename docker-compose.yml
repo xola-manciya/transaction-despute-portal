@@ -94,6 +94,41 @@ services:
     ports:
       - "3000:3000"
 
+  # M-08: Dedicated outbox-relay worker so the relay runs in exactly one process
+  # rather than in every API replica.  Uses the same image as the api service
+  # but sets OUTBOX_RELAY_ENABLED=true and does not expose an external port.
+  api-worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@pgbouncer:6432/${POSTGRES_DB:-portal}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_secret}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change_me_in_production_at_least_32_chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
+      JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
+      JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+      S3_BUCKET: ${S3_BUCKET:-dispute-documents}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:5000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      PORT: 3001
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PROMETHEUS_ENABLED: "false"
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana_admin}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      OUTBOX_RELAY_ENABLED: "true"
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
   web:
     build:
       context: .

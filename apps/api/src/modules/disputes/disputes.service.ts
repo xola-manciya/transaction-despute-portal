@@ -211,11 +211,13 @@ export class DisputesService {
           .where(and(eq(disputes.id, cursor), eq(disputes.userId, userId)))
           .limit(1);
 
-        if (cursorRow) {
-          baseConditions.push(
-            lt(disputes.createdAt, cursorRow.createdAt),
-          );
+        // L-02: Reject an unrecognised or un-owned cursor instead of silently
+        // restarting from page 1, which would confuse clients.
+        if (!cursorRow) {
+          throw new AppError(400, 'INVALID_CURSOR', 'Cursor is not valid or does not belong to you');
         }
+
+        baseConditions.push(lt(disputes.createdAt, cursorRow.createdAt));
       }
 
       const rows = await this.db
