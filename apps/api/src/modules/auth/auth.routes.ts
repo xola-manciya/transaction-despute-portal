@@ -158,7 +158,14 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
     },
     async (request, reply) => {
       const { mfaToken, code } = request.body;
-      const { userId } = verifyMfaToken(mfaToken); // throws 401 if invalid/expired
+      const { userId, jti } = verifyMfaToken(mfaToken); // throws 401 if invalid/expired
+
+      // One-time-use: atomically consume the jti — prevents token replay within the 5-min window
+      const consumed = await fastify.redis.getdel(`mfa:jti:${jti}`);
+      if (!consumed) {
+        throw new AppError(401, 'MFA_TOKEN_ALREADY_USED', 'MFA session already used — please log in again');
+      }
+
       const valid = await mfaService.verify(userId, code);
       if (!valid) {
         throw new AppError(401, 'INVALID_MFA_CODE', 'Invalid verification code');

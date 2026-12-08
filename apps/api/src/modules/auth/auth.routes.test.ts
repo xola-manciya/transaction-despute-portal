@@ -59,7 +59,7 @@ describe('POST /api/auth/register', () => {
     if (!app) return;
 
     const res = await request()
-      .post('/api/auth/register')
+      .post('/api/v1/auth/register')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD, name: TEST_NAME });
 
     expect(res.status).toBe(201);
@@ -79,7 +79,7 @@ describe('POST /api/auth/register', () => {
     if (!app) return;
 
     const res = await request()
-      .post('/api/auth/register')
+      .post('/api/v1/auth/register')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD, name: TEST_NAME });
 
     expect(res.status).toBe(409);
@@ -91,7 +91,7 @@ describe('POST /api/auth/login', () => {
     if (!app) return;
 
     const res = await request()
-      .post('/api/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD });
 
     expect(res.status).toBe(200);
@@ -103,7 +103,7 @@ describe('POST /api/auth/login', () => {
     if (!app) return;
 
     const res = await request()
-      .post('/api/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: TEST_EMAIL, password: 'WrongPassword1!' });
 
     expect(res.status).toBe(401);
@@ -118,7 +118,7 @@ describe('POST /api/auth/refresh', () => {
 
     // Login to get a fresh cookie
     const loginRes = await request()
-      .post('/api/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD });
 
     expect(loginRes.status).toBe(200);
@@ -126,7 +126,7 @@ describe('POST /api/auth/refresh', () => {
     refreshCookie = Array.isArray(setCookie) ? setCookie[0]! : setCookie!;
 
     const res = await request()
-      .post('/api/auth/refresh')
+      .post('/api/v1/auth/refresh')
       .set('Cookie', refreshCookie);
 
     expect(res.status).toBe(200);
@@ -136,7 +136,7 @@ describe('POST /api/auth/refresh', () => {
   it('returns 401 without a cookie', async () => {
     if (!app) return;
 
-    const res = await request().post('/api/auth/refresh');
+    const res = await request().post('/api/v1/auth/refresh');
 
     expect(res.status).toBe(401);
   });
@@ -148,14 +148,14 @@ describe('POST /api/auth/logout', () => {
 
     // Login first
     const loginRes = await request()
-      .post('/api/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD });
 
     const setCookie = loginRes.headers['set-cookie'] as string[] | string;
     const cookie = Array.isArray(setCookie) ? setCookie[0]! : setCookie!;
 
     const res = await request()
-      .post('/api/auth/logout')
+      .post('/api/v1/auth/logout')
       .set('Cookie', cookie);
 
     expect(res.status).toBe(204);
@@ -170,12 +170,12 @@ describe('GET /api/accounts', () => {
 
     // Re-login to get fresh token (previous might have been used in refresh test)
     const loginRes = await request()
-      .post('/api/auth/login')
+      .post('/api/v1/auth/login')
       .send({ email: TEST_EMAIL, password: TEST_PASSWORD });
     accessToken = loginRes.body.accessToken as string;
 
     const res = await request()
-      .get('/api/accounts')
+      .get('/api/v1/accounts')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -190,7 +190,7 @@ describe('GET /api/accounts', () => {
   it('returns 401 without an Authorization header', async () => {
     if (!app) return;
 
-    const res = await request().get('/api/accounts');
+    const res = await request().get('/api/v1/accounts');
     expect(res.status).toBe(401);
   });
 });
@@ -216,7 +216,7 @@ describe('GET /api/accounts/:id', () => {
     // Register a second user to get their account ID
     const secondEmail = `second-${Date.now()}@test.com`;
     const regRes = await request()
-      .post('/api/auth/register')
+      .post('/api/v1/auth/register')
       .send({ email: secondEmail, password: TEST_PASSWORD, name: 'Second User' });
 
     expect(regRes.status).toBe(201);
@@ -224,7 +224,7 @@ describe('GET /api/accounts/:id', () => {
 
     // Get second user's account
     const accountsRes = await request()
-      .get('/api/accounts')
+      .get('/api/v1/accounts')
       .set('Authorization', `Bearer ${secondToken}`);
 
     const secondAccountId = (accountsRes.body as Array<{ id: string }>)[0]?.id;

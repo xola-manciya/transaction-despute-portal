@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { randomBytes, createHmac } from 'node:crypto';
+import { randomBytes, createHmac, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
@@ -11,18 +11,19 @@ import { config } from '../../shared/config.js';
 
 const MFA_TOKEN_TTL_SECONDS = 300; // 5 minutes
 
-export function signMfaToken(userId: string): string {
+export function signMfaToken(userId: string): { token: string; jti: string } {
+  const jti = randomUUID();
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'MFA' })).toString('base64url');
   const payload = Buffer.from(
-    JSON.stringify({ userId, type: 'mfa', exp: Math.floor(Date.now() / 1000) + MFA_TOKEN_TTL_SECONDS }),
+    JSON.stringify({ userId, type: 'mfa', jti, exp: Math.floor(Date.now() / 1000) + MFA_TOKEN_TTL_SECONDS }),
   ).toString('base64url');
   const sig = createHmac('sha256', config.JWT_SECRET)
     .update(`${header}.${payload}`)
     .digest('base64url');
-  return `${header}.${payload}.${sig}`;
+  return { token: `${header}.${payload}.${sig}`, jti };
 }
 
-export function verifyMfaToken(token: string): { userId: string } {
+export function verifyMfaToken(token: string): { userId: string; jti: string } {
   const parts = token.split('.');
   if (parts.length !== 3) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
   const [header, payload, sig] = parts as [string, string, string];
@@ -33,13 +34,15 @@ export function verifyMfaToken(token: string): { userId: string } {
   const data = JSON.parse(Buffer.from(payload, 'base64url').toString()) as {
     userId: string;
     type: string;
+    jti: string;
     exp: number;
   };
   if (data.type !== 'mfa') throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid token type');
+  if (!data.jti) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
   if (data.exp < Math.floor(Date.now() / 1000)) {
     throw new AppError(401, 'MFA_TOKEN_EXPIRED', 'MFA session expired — please log in again');
   }
-  return { userId: data.userId };
+  return { userId: data.userId, jti: data.jti };
 }
 
 export interface TokenPair {
@@ -143,7 +146,9 @@ export class AuthService {
 
     // If MFA is enabled, return a short-lived intermediate token instead of full tokens
     if (user.mfaEnabled) {
-      return { mfaRequired: true as const, mfaToken: signMfaToken(user.id) };
+      const { token, jti } = signMfaToken(user.id);
+      await this.redis.set(`mfa:jti:${jti}`, '1', 'EX', MFA_TOKEN_TTL_SECONDS);
+      return { mfaRequired: true as const, mfaToken: token };
     }
 
     return this.generateTokenPair({

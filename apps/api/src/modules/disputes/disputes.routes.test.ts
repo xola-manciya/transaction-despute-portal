@@ -54,7 +54,7 @@ beforeAll(async () => {
 
   // ── Create customer ───────────────────────────────────────────────────────
   const custReg = await request()
-    .post('/api/auth/register')
+    .post('/api/v1/auth/register')
     .send({ email: CUSTOMER_EMAIL, password: TEST_PASSWORD, name: 'Test Customer' });
 
   if (custReg.status !== 201) {
@@ -67,7 +67,7 @@ beforeAll(async () => {
 
   // ── Discover account & seed a transaction ─────────────────────────────────
   const accountsRes = await request()
-    .get('/api/accounts')
+    .get('/api/v1/accounts')
     .set('Authorization', `Bearer ${customerToken}`);
 
   accountId = (accountsRes.body as Array<{ id: string }>)[0]!.id;
@@ -108,7 +108,7 @@ beforeAll(async () => {
   // Log the agent in by signing a JWT directly (use the login if agent password is known)
   // Instead: use the fact that our seed script creates agent@demo.com — login as that
   const agentLogin = await request()
-    .post('/api/auth/login')
+    .post('/api/v1/auth/login')
     .send({ email: 'agent@demo.com', password: 'Demo1234!' });
 
   if (agentLogin.status === 200) {
@@ -131,7 +131,7 @@ describe('POST /api/disputes', () => {
     if (!app || !customerToken || !txId) return;
 
     const res = await request()
-      .post('/api/disputes')
+      .post('/api/v1/disputes')
       .set('Authorization', `Bearer ${customerToken}`)
       .send({
         transactionId: txId,
@@ -152,7 +152,7 @@ describe('POST /api/disputes', () => {
     if (!app || !customerToken || !txId) return;
 
     const res = await request()
-      .post('/api/disputes')
+      .post('/api/v1/disputes')
       .set('Authorization', `Bearer ${customerToken}`)
       .send({
         transactionId: txId,
@@ -167,7 +167,7 @@ describe('POST /api/disputes', () => {
     if (!app || !agentToken || !txId) return;
 
     const res = await request()
-      .post('/api/disputes')
+      .post('/api/v1/disputes')
       .set('Authorization', `Bearer ${agentToken}`)
       .send({
         transactionId: txId,
@@ -182,7 +182,7 @@ describe('POST /api/disputes', () => {
     if (!app) return;
 
     const res = await request()
-      .post('/api/disputes')
+      .post('/api/v1/disputes')
       .send({
         transactionId: 'any-tx-id',
         reason: 'OTHER',
@@ -200,7 +200,7 @@ describe('GET /api/disputes', () => {
     if (!app || !customerToken) return;
 
     const res = await request()
-      .get('/api/disputes')
+      .get('/api/v1/disputes')
       .set('Authorization', `Bearer ${customerToken}`);
 
     expect(res.status).toBe(200);
@@ -216,7 +216,7 @@ describe('GET /api/disputes', () => {
 
   it('returns 401 without token', async () => {
     if (!app) return;
-    const res = await request().get('/api/disputes');
+    const res = await request().get('/api/v1/disputes');
     expect(res.status).toBe(401);
   });
 });
@@ -228,7 +228,7 @@ describe('PATCH /api/disputes/:id/status', () => {
     if (!app || !agentToken || !disputeId) return;
 
     const res = await request()
-      .patch(`/api/disputes/${disputeId}/status`)
+      .patch(`/api/v1/disputes/${disputeId}/status`)
       .set('Authorization', `Bearer ${agentToken}`)
       .send({ status: 'UNDER_REVIEW', comment: 'Assigned for review' });
 
@@ -241,7 +241,7 @@ describe('PATCH /api/disputes/:id/status', () => {
 
     // UNDER_REVIEW → PENDING is not a valid transition
     const res = await request()
-      .patch(`/api/disputes/${disputeId}/status`)
+      .patch(`/api/v1/disputes/${disputeId}/status`)
       .set('Authorization', `Bearer ${agentToken}`)
       .send({ status: 'PENDING' });
 
@@ -252,7 +252,7 @@ describe('PATCH /api/disputes/:id/status', () => {
     if (!app || !customerToken || !disputeId) return;
 
     const res = await request()
-      .patch(`/api/disputes/${disputeId}/status`)
+      .patch(`/api/v1/disputes/${disputeId}/status`)
       .set('Authorization', `Bearer ${customerToken}`)
       .send({ status: 'RESOLVED' });
 
@@ -267,7 +267,7 @@ describe('GET /api/agent/queue', () => {
     if (!app || !agentToken) return;
 
     const res = await request()
-      .get('/api/agent/queue')
+      .get('/api/v1/agent/queue')
       .set('Authorization', `Bearer ${agentToken}`);
 
     expect(res.status).toBe(200);
@@ -283,7 +283,7 @@ describe('GET /api/agent/queue', () => {
     if (!app || !customerToken) return;
 
     const res = await request()
-      .get('/api/agent/queue')
+      .get('/api/v1/agent/queue')
       .set('Authorization', `Bearer ${customerToken}`);
 
     expect(res.status).toBe(403);
@@ -304,7 +304,7 @@ describe('GET /api/notifications/stream', () => {
           {
             hostname: '127.0.0.1',
             port,
-            path: '/api/notifications/stream',
+            path: '/api/v1/notifications/stream',
             headers: { Authorization: `Bearer ${customerToken}` },
           },
           (res) => {
@@ -336,7 +336,7 @@ describe('GET /api/notifications/stream', () => {
 
     const statusCode = await new Promise<number>((resolve, reject) => {
       const req = http.get(
-        { hostname: '127.0.0.1', port, path: '/api/notifications/stream' },
+        { hostname: '127.0.0.1', port, path: '/api/v1/notifications/stream' },
         (res) => {
           resolve(res.statusCode ?? 0);
           req.destroy();

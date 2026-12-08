@@ -50,7 +50,7 @@ beforeAll(async () => {
 
   // ── Register test user (creates default CHEQUE account) ───────────────────
   const regRes = await request()
-    .post('/api/auth/register')
+    .post('/api/v1/auth/register')
     .send({ email: TEST_EMAIL, password: TEST_PASSWORD, name: TEST_NAME });
 
   if (regRes.status !== 201) {
@@ -62,7 +62,7 @@ beforeAll(async () => {
 
   // ── Discover the test account ─────────────────────────────────────────────
   const accountsRes = await request()
-    .get('/api/accounts')
+    .get('/api/v1/accounts')
     .set('Authorization', `Bearer ${accessToken}`);
 
   accountId = (accountsRes.body as Array<{ id: string }>)[0]!.id;
@@ -125,7 +125,7 @@ describe('GET /api/transactions', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions')
+      .get('/api/v1/transactions')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -140,7 +140,7 @@ describe('GET /api/transactions', () => {
   it('returns 401 when no Authorization header is provided', async () => {
     if (!app) return;
 
-    const res = await request().get('/api/transactions');
+    const res = await request().get('/api/v1/transactions');
 
     expect(res.status).toBe(401);
   });
@@ -149,7 +149,7 @@ describe('GET /api/transactions', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions?type=DEBIT')
+      .get('/api/v1/transactions?type=DEBIT')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -162,7 +162,7 @@ describe('GET /api/transactions', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions?type=CREDIT')
+      .get('/api/v1/transactions?type=CREDIT')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -174,7 +174,7 @@ describe('GET /api/transactions', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions?search=fuel')
+      .get('/api/v1/transactions?search=fuel')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -194,7 +194,7 @@ describe('GET /api/transactions', () => {
 
     // First page with limit=1
     const page1 = await request()
-      .get('/api/transactions?limit=1')
+      .get('/api/v1/transactions?limit=1')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(page1.status).toBe(200);
@@ -233,7 +233,7 @@ describe('GET /api/transactions', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions?limit=2')
+      .get('/api/v1/transactions?limit=2')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(200);
@@ -282,7 +282,7 @@ describe('GET /api/transactions/:id', () => {
     if (!app || !accessToken) return;
 
     const res = await request()
-      .get('/api/transactions/00000000-0000-0000-0000-000000000000')
+      .get('/api/v1/transactions/00000000-0000-0000-0000-000000000000')
       .set('Authorization', `Bearer ${accessToken}`);
 
     expect(res.status).toBe(404);
@@ -302,7 +302,7 @@ describe('GET /api/transactions/:id', () => {
     // Register a second user; they also get their own account + no transactions
     const secondEmail = `tx-second-${Date.now()}@test.com`;
     const regRes = await request()
-      .post('/api/auth/register')
+      .post('/api/v1/auth/register')
       .send({ email: secondEmail, password: TEST_PASSWORD, name: 'Second Tx User' });
 
     if (regRes.status !== 201) return;

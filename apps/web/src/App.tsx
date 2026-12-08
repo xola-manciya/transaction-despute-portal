@@ -13,7 +13,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (accessToken) { setRestoring(false); return; }
     apiClient
-      .post<{ accessToken: string; user: AuthUser }>('/api/auth/refresh')
+      .post<{ accessToken: string; user: AuthUser }>('/api/v1/auth/refresh')
       .then(({ data }) => setAuth(data.user, data.accessToken))
       .catch(() => {/* no valid session — will redirect to login */})
       .finally(() => setRestoring(false));

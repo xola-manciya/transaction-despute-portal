@@ -61,30 +61,27 @@ jobs:
           cache-to: type=gha,mode=max
 
       # ── Deploy ────────────────────────────────────────────────────────────────
-      # Option A — ECS: uncomment and set secrets ECS_CLUSTER, ECS_API_SERVICE, ECS_WEB_SERVICE
-      #
-      # - name: Deploy API to ECS
-      #   run: |
-      #     aws ecs update-service \
-      #       --cluster ${{ secrets.ECS_CLUSTER }} \
-      #       --service ${{ secrets.ECS_API_SERVICE }} \
-      #       --force-new-deployment
-      #
-      # - name: Deploy Web to ECS
-      #   run: |
-      #     aws ecs update-service \
-      #       --cluster ${{ secrets.ECS_CLUSTER }} \
-      #       --service ${{ secrets.ECS_WEB_SERVICE }} \
-      #       --force-new-deployment
-      #
-      # - name: Wait for ECS API service stability
-      #   run: |
-      #     aws ecs wait services-stable \
-      #       --cluster ${{ secrets.ECS_CLUSTER }} \
-      #       --services ${{ secrets.ECS_API_SERVICE }}
+      - name: Deploy API to ECS
+        run: |
+          aws ecs update-service \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --service ${{ secrets.ECS_API_SERVICE }} \
+            --force-new-deployment
 
-      # Option B — Render / Railway / Fly.io: uncomment and set DEPLOY_WEBHOOK_URL secret
-      #
+      - name: Deploy Web to ECS
+        run: |
+          aws ecs update-service \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --service ${{ secrets.ECS_WEB_SERVICE }} \
+            --force-new-deployment
+
+      - name: Wait for ECS API service stability
+        run: |
+          aws ecs wait services-stable \
+            --cluster ${{ secrets.ECS_CLUSTER }} \
+            --services ${{ secrets.ECS_API_SERVICE }}
+
+      # Alternative — Render / Railway / Fly.io: comment out ECS steps above and set DEPLOY_WEBHOOK_URL secret
       # - name: Trigger deploy webhook
       #   run: curl -fsSL -X POST "${{ secrets.DEPLOY_WEBHOOK_URL }}"
 
