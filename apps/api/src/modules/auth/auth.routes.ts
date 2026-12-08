@@ -29,6 +29,9 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
   fastify.post(
     '/register',
     {
+      config: {
+        rateLimit: { max: 5, timeWindow: '1 minute' },
+      },
       schema: {
         body: registerBodySchema,
         response: { 201: tokenResponseSchema },
@@ -52,6 +55,9 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
   fastify.post(
     '/login',
     {
+      config: {
+        rateLimit: { max: 5, timeWindow: '1 minute' },
+      },
       schema: {
         body: loginBodySchema,
         response: { 200: tokenResponseSchema },

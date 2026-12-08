@@ -20,7 +20,7 @@ export type DisputeReason =
   | 'OTHER';
 
 export interface AuthUser {
-  userId: string;
+  id: string;
   email: string;
   name: string;
   role: Role;

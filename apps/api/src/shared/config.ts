@@ -7,11 +7,12 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   JWT_ACCESS_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
-  STORAGE_ENDPOINT: z.string().url().default('http://minio:9000'),
-  STORAGE_ACCESS_KEY: z.string().min(1),
-  STORAGE_SECRET_KEY: z.string().min(1),
-  STORAGE_BUCKET: z.string().default('dispute-documents'),
-  STORAGE_REGION: z.string().default('us-east-1'),
+  // AWS S3 — leave S3_ENDPOINT unset in production; set it to point at moto for local dev
+  AWS_REGION: z.string().default('us-east-1'),
+  AWS_ACCESS_KEY_ID: z.string().min(1),
+  AWS_SECRET_ACCESS_KEY: z.string().min(1),
+  S3_BUCKET: z.string().default('dispute-documents'),
+  S3_ENDPOINT: z.string().url().optional(),
   CORS_ORIGIN: z.string().url(),
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -20,6 +21,8 @@ const envSchema = z.object({
     .default('info'),
   PROMETHEUS_ENABLED: z.coerce.boolean().default(true),
   GRAFANA_ADMIN_PASSWORD: z.string().min(8),
+  // Leave empty in dev; set a secret in production to protect /metrics
+  METRICS_TOKEN: z.string().optional(),
 });
 
 const result = envSchema.safeParse(process.env);

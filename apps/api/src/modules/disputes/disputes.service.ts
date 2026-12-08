@@ -148,32 +148,36 @@ export class DisputesService {
       );
     }
 
-    // Insert the dispute
-    const [newDispute] = await this.db
-      .insert(disputes)
-      .values({
-        transactionId: dto.transactionId,
-        userId,
-        reason: dto.reason,
-        description: dto.description,
-        status: 'PENDING',
-      })
-      .returning();
+    // Insert dispute + initial history atomically
+    const newDispute = await this.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(disputes)
+        .values({
+          transactionId: dto.transactionId,
+          userId,
+          reason: dto.reason,
+          description: dto.description,
+          status: 'PENDING',
+        })
+        .returning();
 
-    if (!newDispute) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to create dispute');
-    }
+      if (!created) {
+        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to create dispute');
+      }
 
-    // Insert initial history row (created → PENDING)
-    await this.db.insert(disputeHistory).values({
-      disputeId: newDispute.id,
-      actorId: userId,
-      fromStatus: 'PENDING',
-      toStatus: 'PENDING',
-      note: 'Dispute created',
+      await tx.insert(disputeHistory).values({
+        disputeId: created.id,
+        actorId: userId,
+        fromStatus: 'PENDING',
+        toStatus: 'PENDING',
+        note: 'Dispute created',
+      });
+
+      return created;
     });
 
-    // Notify the customer
+    // Notification is a side effect — outside the transaction so a Redis failure
+    // doesn't roll back the successfully persisted dispute
     await this.createNotification(
       userId,
       newDispute.id,
@@ -309,36 +313,39 @@ export class DisputesService {
 
     const setValues: {
       status: typeof dispute.status;
-      updatedAt: Date;
       agentNote?: string | null;
     } = {
       status: dto.status as typeof dispute.status,
-      updatedAt: new Date(),
     };
 
     if (dto.comment !== undefined) {
       setValues.agentNote = dto.comment;
     }
 
-    const [updated] = await this.db
-      .update(disputes)
-      .set(setValues)
-      .where(eq(disputes.id, disputeId))
-      .returning();
+    // Update dispute + history atomically
+    const updated = await this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .update(disputes)
+        .set(setValues)
+        .where(eq(disputes.id, disputeId))
+        .returning();
 
-    if (!updated) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
-    }
+      if (!result) {
+        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
+      }
 
-    await this.db.insert(disputeHistory).values({
-      disputeId,
-      actorId,
-      fromStatus: dispute.status,
-      toStatus: dto.status as typeof dispute.status,
-      note: dto.comment ?? null,
+      await tx.insert(disputeHistory).values({
+        disputeId,
+        actorId,
+        fromStatus: dispute.status,
+        toStatus: dto.status as typeof dispute.status,
+        note: dto.comment ?? null,
+      });
+
+      return result;
     });
 
-    // Notify customer on terminal resolution
+    // Notifications outside the transaction (Redis failure must not roll back the status update)
     if (dto.status === 'RESOLVED' || dto.status === 'REJECTED') {
       const title =
         dto.status === 'RESOLVED' ? 'Dispute resolved' : 'Dispute rejected';
@@ -371,29 +378,31 @@ export class DisputesService {
 
     assertValidTransition(dispute.status as 'UNDER_REVIEW', 'MORE_INFO_REQUESTED', actorRole);
 
-    const [updated] = await this.db
-      .update(disputes)
-      .set({
-        status: 'MORE_INFO_REQUESTED',
-        agentNote: dto.message,
-        updatedAt: new Date(),
-      })
-      .where(eq(disputes.id, disputeId))
-      .returning();
+    const updated = await this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .update(disputes)
+        .set({
+          status: 'MORE_INFO_REQUESTED',
+          agentNote: dto.message,
+        })
+        .where(eq(disputes.id, disputeId))
+        .returning();
 
-    if (!updated) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
-    }
+      if (!result) {
+        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
+      }
 
-    await this.db.insert(disputeHistory).values({
-      disputeId,
-      actorId,
-      fromStatus: 'UNDER_REVIEW',
-      toStatus: 'MORE_INFO_REQUESTED',
-      note: dto.message,
+      await tx.insert(disputeHistory).values({
+        disputeId,
+        actorId,
+        fromStatus: 'UNDER_REVIEW',
+        toStatus: 'MORE_INFO_REQUESTED',
+        note: dto.message,
+      });
+
+      return result;
     });
 
-    // Notify customer to upload supporting documents
     await this.createNotification(
       dispute.userId,
       disputeId,
@@ -421,26 +430,29 @@ export class DisputesService {
 
     assertValidTransition(dispute.status as 'PENDING', 'UNDER_REVIEW', agentRole);
 
-    const [updated] = await this.db
-      .update(disputes)
-      .set({
-        status: 'UNDER_REVIEW',
-        assignedTo: agentId,
-        updatedAt: new Date(),
-      })
-      .where(eq(disputes.id, disputeId))
-      .returning();
+    const updated = await this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .update(disputes)
+        .set({
+          status: 'UNDER_REVIEW',
+          assignedTo: agentId,
+        })
+        .where(eq(disputes.id, disputeId))
+        .returning();
 
-    if (!updated) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to assign dispute');
-    }
+      if (!result) {
+        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to assign dispute');
+      }
 
-    await this.db.insert(disputeHistory).values({
-      disputeId,
-      actorId: agentId,
-      fromStatus: 'PENDING',
-      toStatus: 'UNDER_REVIEW',
-      note: 'Assigned by agent',
+      await tx.insert(disputeHistory).values({
+        disputeId,
+        actorId: agentId,
+        fromStatus: 'PENDING',
+        toStatus: 'UNDER_REVIEW',
+        note: 'Assigned by agent',
+      });
+
+      return result;
     });
 
     return toDisputeResponse(updated);

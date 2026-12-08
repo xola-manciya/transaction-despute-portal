@@ -15,6 +15,8 @@ import {
 
 export const roleEnum = pgEnum('role', ['CUSTOMER', 'AGENT', 'ADMIN']);
 
+export const accountStatusEnum = pgEnum('account_status', ['ACTIVE', 'FROZEN', 'CLOSED']);
+
 export const accountTypeEnum = pgEnum('account_type', [
   'CHEQUE',
   'SAVINGS',
@@ -54,7 +56,7 @@ export const users = pgTable('users', {
   name: varchar('name', { length: 255 }).notNull(),
   role: roleEnum('role').notNull().default('CUSTOMER'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
 export const accounts = pgTable('accounts', {
@@ -68,7 +70,7 @@ export const accounts = pgTable('accounts', {
     .default('0.00'),
   currency: varchar('currency', { length: 3 }).notNull().default('ZAR'),
   type: accountTypeEnum('type').notNull(),
-  status: varchar('status', { length: 10 }).notNull().default('ACTIVE'),
+  status: accountStatusEnum('status').notNull().default('ACTIVE'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
 });
 
@@ -106,7 +108,7 @@ export const disputes = pgTable('disputes', {
   description: text('description').notNull(),
   agentNote: text('agent_note'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
 export const disputeHistory = pgTable(

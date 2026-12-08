@@ -30,13 +30,7 @@ export function useLogin() {
 export function useRegister() {
   return useMutation({
     mutationFn: async (input: RegisterInput): Promise<LoginResponse> => {
-      // Register first
-      await apiClient.post('/api/auth/register', input);
-      // Then auto-login
-      const { data } = await apiClient.post<LoginResponse>('/api/auth/login', {
-        email: input.email,
-        password: input.password,
-      });
+      const { data } = await apiClient.post<LoginResponse>('/api/auth/register', input);
       return data;
     },
   });

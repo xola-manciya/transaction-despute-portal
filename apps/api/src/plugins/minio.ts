@@ -1,5 +1,6 @@
 import fp from 'fastify-plugin';
 import type { FastifyPluginAsync } from 'fastify';
+import type { S3ClientConfig } from '@aws-sdk/client-s3';
 import {
   S3Client,
   CreateBucketCommand,
@@ -13,31 +14,38 @@ declare module 'fastify' {
   }
 }
 
-const minioPlugin: FastifyPluginAsync = async (fastify) => {
-  const s3 = new S3Client({
-    endpoint: config.STORAGE_ENDPOINT,
-    region: config.STORAGE_REGION,
+const s3Plugin: FastifyPluginAsync = async (fastify) => {
+  const s3Config: S3ClientConfig = {
+    region: config.AWS_REGION,
     credentials: {
-      accessKeyId: config.STORAGE_ACCESS_KEY,
-      secretAccessKey: config.STORAGE_SECRET_KEY,
+      accessKeyId: config.AWS_ACCESS_KEY_ID,
+      secretAccessKey: config.AWS_SECRET_ACCESS_KEY,
     },
-    forcePathStyle: true, // Required for MinIO path-style bucket addressing
-  });
+  };
 
+  // S3_ENDPOINT is set for local dev (moto/localstack); unset for real AWS S3
+  if (config.S3_ENDPOINT) {
+    s3Config.endpoint = config.S3_ENDPOINT;
+    s3Config.forcePathStyle = true; // required for path-style bucket addressing (moto/localstack)
+  }
+
+  const s3 = new S3Client(s3Config);
   fastify.decorate('s3', s3);
 
-  // Ensure the dispute-documents bucket exists on startup
-  try {
-    await s3.send(new HeadBucketCommand({ Bucket: config.STORAGE_BUCKET }));
-    fastify.log.info({ bucket: config.STORAGE_BUCKET }, 'MinIO bucket already exists');
-  } catch {
+  // Ensure the bucket exists on startup (only needed for local dev; real S3 buckets are pre-created)
+  if (config.S3_ENDPOINT) {
     try {
-      await s3.send(new CreateBucketCommand({ Bucket: config.STORAGE_BUCKET }));
-      fastify.log.info({ bucket: config.STORAGE_BUCKET }, 'MinIO bucket created');
-    } catch (createErr: unknown) {
-      const errName = (createErr as { name?: string }).name ?? '';
-      if (errName !== 'BucketAlreadyOwnedByYou' && errName !== 'BucketAlreadyExists') {
-        fastify.log.warn({ err: createErr, bucket: config.STORAGE_BUCKET }, 'Could not create MinIO bucket');
+      await s3.send(new HeadBucketCommand({ Bucket: config.S3_BUCKET }));
+      fastify.log.info({ bucket: config.S3_BUCKET }, 'S3 bucket already exists');
+    } catch {
+      try {
+        await s3.send(new CreateBucketCommand({ Bucket: config.S3_BUCKET }));
+        fastify.log.info({ bucket: config.S3_BUCKET }, 'S3 bucket created');
+      } catch (createErr: unknown) {
+        const errName = (createErr as { name?: string }).name ?? '';
+        if (errName !== 'BucketAlreadyOwnedByYou' && errName !== 'BucketAlreadyExists') {
+          fastify.log.warn({ err: createErr, bucket: config.S3_BUCKET }, 'Could not create S3 bucket');
+        }
       }
     }
   }
@@ -47,4 +55,4 @@ const minioPlugin: FastifyPluginAsync = async (fastify) => {
   });
 };
 
-export default fp(minioPlugin, { name: 'minio' });
+export default fp(s3Plugin, { name: 'minio' });

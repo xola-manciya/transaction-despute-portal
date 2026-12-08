@@ -59,7 +59,14 @@ const metricsPlugin: FastifyPluginAsync = async (fastify) => {
     requestDuration.observe(labels, reply.elapsedTime / 1000);
   });
 
-  fastify.get('/metrics', { logLevel: 'silent' }, async (_req, reply) => {
+  fastify.get('/metrics', { logLevel: 'silent' }, async (request, reply) => {
+    const metricsToken = config.METRICS_TOKEN;
+    if (metricsToken) {
+      const auth = request.headers['authorization'] ?? '';
+      if (auth !== `Bearer ${metricsToken}`) {
+        return reply.code(401).send({ error: 'Unauthorized' });
+      }
+    }
     const metrics = await registry.metrics();
     await reply.type('text/plain; version=0.0.4').send(metrics);
   });

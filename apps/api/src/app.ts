@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import { sql } from 'drizzle-orm';
+import helmet from '@fastify/helmet';
 import { config } from './shared/config.js';
 
 // Plugins
@@ -41,6 +42,7 @@ export async function buildApp() {
   await fastify.register(drizzlePlugin);
   await fastify.register(redisPlugin);
   await fastify.register(corsPlugin);
+  await fastify.register(helmet, { contentSecurityPolicy: false }); // API — no HTML served
   await fastify.register(cookiePlugin);
   await fastify.register(jwtPlugin);
   await fastify.register(multipartPlugin);
@@ -73,7 +75,7 @@ export async function buildApp() {
     // MinIO — HeadBucket on the dispute-documents bucket
     try {
       const { HeadBucketCommand } = await import('@aws-sdk/client-s3');
-      await fastify.s3.send(new HeadBucketCommand({ Bucket: config.STORAGE_BUCKET }));
+      await fastify.s3.send(new HeadBucketCommand({ Bucket: config.S3_BUCKET }));
       checks.minio = true;
     } catch {
       // minio stays false
