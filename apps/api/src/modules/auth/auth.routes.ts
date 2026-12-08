@@ -1,11 +1,18 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
+import { z } from 'zod';
 import { AppError } from '../../shared/errors.js';
-import { AuthService } from './auth.service.js';
+import { AuthService, verifyMfaToken } from './auth.service.js';
+import { MfaService } from './mfa.service.js';
+import { authenticate } from '../../shared/guards.js';
 import {
   registerBodySchema,
   loginBodySchema,
   refreshBodySchema,
   tokenResponseSchema,
+  mfaVerifyBodySchema,
+  mfaActivateBodySchema,
+  mfaStatusResponseSchema,
+  mfaSetupResponseSchema,
 } from './auth.schema.js';
 
 /** Cookie settings for the refresh token. */
@@ -24,6 +31,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
     (payload, options) =>
       fastify.jwt.sign(payload as Parameters<typeof fastify.jwt.sign>[0], options ?? {}),
   );
+  const mfaService = new MfaService(fastify.db);
 
   // ── POST /api/auth/register ───────────────────────────────────────────────
   fastify.post(
@@ -60,13 +68,22 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       },
       schema: {
         body: loginBodySchema,
-        response: { 200: tokenResponseSchema },
+        // Union: either full tokens or an MFA challenge
+        response: {
+          200: z.union([
+            tokenResponseSchema,
+            z.object({ mfaRequired: z.literal(true), mfaToken: z.string() }),
+          ]),
+        },
         tags: ['Auth'],
         summary: 'Login with email and password',
       },
     },
     async (request, reply) => {
       const result = await authService.login(request.body);
+      if ('mfaRequired' in result) {
+        return reply.send({ mfaRequired: true, mfaToken: result.mfaToken });
+      }
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,
@@ -123,6 +140,117 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         .clearCookie(REFRESH_COOKIE_NAME, { path: '/' })
         .status(204)
         .send();
+    },
+  );
+
+  // ── POST /api/auth/mfa/verify ─────────────────────────────────────────────
+  // Public — completes a login that required MFA. mfaToken from the login response.
+  fastify.post(
+    '/mfa/verify',
+    {
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      schema: {
+        body: mfaVerifyBodySchema,
+        response: { 200: tokenResponseSchema },
+        tags: ['Auth'],
+        summary: 'Complete MFA login — exchange mfaToken + TOTP code for access tokens',
+      },
+    },
+    async (request, reply) => {
+      const { mfaToken, code } = request.body;
+      const { userId } = verifyMfaToken(mfaToken); // throws 401 if invalid/expired
+      const valid = await mfaService.verify(userId, code);
+      if (!valid) {
+        throw new AppError(401, 'INVALID_MFA_CODE', 'Invalid verification code');
+      }
+      const user = await authService.getUserById(userId);
+      const result = await authService.generateTokenPair(user);
+      return reply
+        .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
+          ...COOKIE_OPTIONS,
+          secure: process.env['NODE_ENV'] === 'production',
+        })
+        .send({ accessToken: result.accessToken, user: result.user });
+    },
+  );
+
+  // ── POST /api/auth/mfa/setup ──────────────────────────────────────────────
+  // Authenticated — generates a TOTP secret and returns a QR code data URL.
+  fastify.post(
+    '/mfa/setup',
+    {
+      preHandler: [authenticate],
+      schema: {
+        body: z.object({}),
+        response: { 200: mfaSetupResponseSchema },
+        tags: ['Auth'],
+        summary: 'Generate a TOTP secret and return a QR code for the authenticator app',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      await mfaService.generateSecret(request.user.id);
+      const qrCode = await mfaService.getQrCode(request.user.id, request.user.email);
+      return { qrCode };
+    },
+  );
+
+  // ── POST /api/auth/mfa/activate ───────────────────────────────────────────
+  // Authenticated — confirm a TOTP code to enable MFA.
+  fastify.post(
+    '/mfa/activate',
+    {
+      preHandler: [authenticate],
+      schema: {
+        body: mfaActivateBodySchema,
+        response: { 200: mfaStatusResponseSchema },
+        tags: ['Auth'],
+        summary: 'Activate MFA after scanning the QR code',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      await mfaService.activate(request.user.id, request.body.code);
+      return { mfaEnabled: true };
+    },
+  );
+
+  // ── POST /api/auth/mfa/disable ────────────────────────────────────────────
+  // Authenticated — disable MFA by confirming with a valid TOTP code.
+  fastify.post(
+    '/mfa/disable',
+    {
+      preHandler: [authenticate],
+      schema: {
+        body: mfaActivateBodySchema,
+        response: { 200: mfaStatusResponseSchema },
+        tags: ['Auth'],
+        summary: 'Disable MFA (requires a valid TOTP code)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      await mfaService.disable(request.user.id, request.body.code);
+      return { mfaEnabled: false };
+    },
+  );
+
+  // ── GET /api/auth/mfa/status ──────────────────────────────────────────────
+  // Authenticated — returns current MFA enabled state.
+  fastify.get(
+    '/mfa/status',
+    {
+      preHandler: [authenticate],
+      schema: {
+        response: { 200: mfaStatusResponseSchema },
+        tags: ['Auth'],
+        summary: 'Get MFA status for the current user',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      const mfaEnabled = await mfaService.getMfaStatus(request.user.id);
+      return { mfaEnabled };
     },
   );
 };

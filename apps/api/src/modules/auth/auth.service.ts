@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
@@ -7,6 +7,40 @@ import { users, accounts } from '../../db/schema.js';
 import type { Db } from '../../db/index.js';
 import type { Role } from '../../shared/types.js';
 import type { RegisterBody, LoginBody, TokenResponse } from './auth.schema.js';
+import { config } from '../../shared/config.js';
+
+const MFA_TOKEN_TTL_SECONDS = 300; // 5 minutes
+
+export function signMfaToken(userId: string): string {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'MFA' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({ userId, type: 'mfa', exp: Math.floor(Date.now() / 1000) + MFA_TOKEN_TTL_SECONDS }),
+  ).toString('base64url');
+  const sig = createHmac('sha256', config.JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+export function verifyMfaToken(token: string): { userId: string } {
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
+  const [header, payload, sig] = parts as [string, string, string];
+  const expected = createHmac('sha256', config.JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  if (sig !== expected) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
+  const data = JSON.parse(Buffer.from(payload, 'base64url').toString()) as {
+    userId: string;
+    type: string;
+    exp: number;
+  };
+  if (data.type !== 'mfa') throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid token type');
+  if (data.exp < Math.floor(Date.now() / 1000)) {
+    throw new AppError(401, 'MFA_TOKEN_EXPIRED', 'MFA session expired — please log in again');
+  }
+  return { userId: data.userId };
+}
 
 export interface TokenPair {
   accessToken: string;
@@ -84,7 +118,7 @@ export class AuthService {
     return this.generateTokenPair(user);
   }
 
-  async login(body: LoginBody): Promise<TokenPair> {
+  async login(body: LoginBody): Promise<TokenPair | { mfaRequired: true; mfaToken: string }> {
     const [user] = await this.db
       .select({
         id: users.id,
@@ -92,6 +126,7 @@ export class AuthService {
         name: users.name,
         role: users.role,
         passwordHash: users.passwordHash,
+        mfaEnabled: users.mfaEnabled,
       })
       .from(users)
       .where(eq(users.email, body.email))
@@ -104,6 +139,11 @@ export class AuthService {
     const passwordValid = await bcrypt.compare(body.password, user.passwordHash);
     if (!passwordValid) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    // If MFA is enabled, return a short-lived intermediate token instead of full tokens
+    if (user.mfaEnabled) {
+      return { mfaRequired: true as const, mfaToken: signMfaToken(user.id) };
     }
 
     return this.generateTokenPair({
@@ -147,6 +187,16 @@ export class AuthService {
 
   async logout(refreshToken: string): Promise<void> {
     await this.redis.del(`refresh:${refreshToken}`);
+  }
+
+  async getUserById(userId: string) {
+    const [user] = await this.db
+      .select({ id: users.id, email: users.email, name: users.name, role: users.role })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+    return user;
   }
 
   async generateTokenPair(user: {

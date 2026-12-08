@@ -12,6 +12,7 @@ import { AgentLoginPage } from './pages/agent/AgentLoginPage';
 import { AgentQueuePage } from './pages/agent/AgentQueuePage';
 import { DisputeReviewPage } from './pages/agent/DisputeReviewPage';
 import { AdminDashboardPage } from './pages/agent/AdminDashboardPage';
+import { MfaSetupPage } from './pages/MfaSetupPage';
 import { useAuthStore } from './store/auth.store';
 
 // ── Phase 5: Customer portal guard ──────────────────────────────────────────
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
           { path: 'transactions/:id', element: <TransactionDetailPage /> },
           { path: 'disputes', element: <DisputesPage /> },
           { path: 'disputes/:id', element: <DisputeDetailPage /> },
+          { path: 'settings/mfa', element: <MfaSetupPage /> },
         ],
       },
     ],
