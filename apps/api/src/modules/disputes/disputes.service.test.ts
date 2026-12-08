@@ -28,14 +28,16 @@ function makeMockDb() {
     returning: vi.fn().mockResolvedValue([]),
   };
 
-  return {
+  const mock = {
     select: vi.fn().mockReturnValue(chain),
     insert: vi.fn().mockReturnValue(insertChain),
     update: vi.fn().mockReturnValue(updateChain),
+    transaction: vi.fn().mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(mock)),
     _chain: chain,
     _insertChain: insertChain,
     _updateChain: updateChain,
   };
+  return mock;
 }
 
 // ─── Mock Redis factory ───────────────────────────────────────────────────────

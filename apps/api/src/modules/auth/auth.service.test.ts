@@ -4,6 +4,16 @@ import { AppError } from '../../shared/errors.js';
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
+// Mock config to avoid process.exit on missing env vars
+vi.mock('../../shared/config.js', () => ({
+  config: {
+    JWT_SECRET: 'test-secret-that-is-at-least-32-chars-long',
+    JWT_REFRESH_SECRET: 'test-refresh-secret-32-chars-long-xx',
+    JWT_ACCESS_EXPIRY: '15m',
+    JWT_REFRESH_EXPIRY: '7d',
+  },
+}));
+
 // Mock bcryptjs
 vi.mock('bcryptjs', () => ({
   default: {
