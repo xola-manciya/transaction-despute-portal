@@ -43,13 +43,23 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       },
       schema: {
         body: registerBodySchema,
-        response: { 201: tokenResponseSchema },
+        response: {
+          201: tokenResponseSchema,
+          // M-03: 202 is returned silently when the email is already taken —
+          // the client cannot distinguish this from a real registration.
+          202: z.object({ message: z.string() }),
+        },
         tags: ['Auth'],
         summary: 'Register a new customer account',
       },
     },
     async (request, reply) => {
       const result = await authService.register(request.body);
+      if ('silentConflict' in result) {
+        return reply.status(202).send({
+          message: 'If this email is not registered, an account has been created.',
+        });
+      }
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,

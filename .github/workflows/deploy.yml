@@ -101,6 +101,17 @@ jobs:
             --cluster ${{ secrets.ECS_CLUSTER }} \
             --services ${{ secrets.ECS_API_SERVICE }}
 
+      # N-02: The api-worker service runs the outbox relay (OUTBOX_RELAY_ENABLED=true).
+      # Its ECS task definition must set OUTBOX_RELAY_ENABLED=true; this step deploys
+      # it so the relay stays active after each release. Add ECS_API_WORKER_SERVICE
+      # to repository secrets and uncomment:
+      # - name: Deploy API Worker to ECS
+      #   run: |
+      #     aws ecs update-service \
+      #       --cluster ${{ secrets.ECS_CLUSTER }} \
+      #       --service ${{ secrets.ECS_API_WORKER_SERVICE }} \
+      #       --force-new-deployment
+
       # Alternative — Render / Railway / Fly.io: comment out ECS steps above and set DEPLOY_WEBHOOK_URL secret
       # - name: Trigger deploy webhook
       #   run: curl -fsSL -X POST "${{ secrets.DEPLOY_WEBHOOK_URL }}"

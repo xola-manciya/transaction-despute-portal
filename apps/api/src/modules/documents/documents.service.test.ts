@@ -121,7 +121,7 @@ describe('DocumentsService', () => {
         {
           filename: 'bank_statement.pdf',
           contentType: 'application/pdf',
-          body: makeReadableStream(),
+          body: makeReadableStream('%PDF-1.4\n'),
         },
         'CUSTOMER',
       );

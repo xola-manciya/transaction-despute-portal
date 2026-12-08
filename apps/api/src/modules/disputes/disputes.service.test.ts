@@ -196,8 +196,8 @@ describe('DisputesService', () => {
 
   describe('updateStatus', () => {
     it('transitions from PENDING to UNDER_REVIEW for AGENT', async () => {
-      const dispute = makeDispute({ status: 'PENDING' });
-      const updated = makeDispute({ status: 'UNDER_REVIEW' });
+      const dispute = makeDispute({ status: 'PENDING', assignedTo: 'agent-id' });
+      const updated = makeDispute({ status: 'UNDER_REVIEW', assignedTo: 'agent-id' });
 
       mockDb._chain.limit.mockResolvedValueOnce([dispute]);
       mockDb._updateChain.returning.mockResolvedValueOnce([updated]);
@@ -213,7 +213,7 @@ describe('DisputesService', () => {
 
     it('throws 422 for an invalid transition', async () => {
       // PENDING → RESOLVED is not allowed
-      const dispute = makeDispute({ status: 'PENDING' });
+      const dispute = makeDispute({ status: 'PENDING', assignedTo: 'agent-id' });
       mockDb._chain.limit.mockResolvedValueOnce([dispute]);
 
       await expect(
@@ -234,8 +234,8 @@ describe('DisputesService', () => {
     });
 
     it('creates notification when transitioning to RESOLVED', async () => {
-      const dispute = makeDispute({ status: 'UNDER_REVIEW' });
-      const updated = makeDispute({ status: 'RESOLVED' });
+      const dispute = makeDispute({ status: 'UNDER_REVIEW', assignedTo: 'agent-id' });
+      const updated = makeDispute({ status: 'RESOLVED', assignedTo: 'agent-id' });
 
       mockDb._chain.limit.mockResolvedValueOnce([dispute]);
       mockDb._updateChain.returning.mockResolvedValueOnce([updated]);

@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import { db } from './index.js';
 import { users, accounts, transactions } from './schema.js';
 import { logger } from '../shared/logger.js';
@@ -97,18 +98,36 @@ async function seed(): Promise<void> {
     return;
   }
 
-  // ── Hash demo password ────────────────────────────────────────────────────
-  logger.info('Hashing demo password...');
-  const passwordHash = await bcrypt.hash('Demo1234!', 12);
+  // H-11: Generate a unique random password per user per seed run so demo
+  // credentials are never the same across environments or re-seeds.
+  logger.info('Generating random demo passwords...');
+  const demoPasswords = {
+    customer: randomBytes(12).toString('base64url'),
+    agent: randomBytes(12).toString('base64url'),
+    admin: randomBytes(12).toString('base64url'),
+  };
+  logger.info(
+    {
+      'customer@demo.com': demoPasswords.customer,
+      'agent@demo.com': demoPasswords.agent,
+      'admin@demo.com': demoPasswords.admin,
+    },
+    'Demo seed credentials (one-time display — not stored in plaintext)',
+  );
+  const [customerHash, agentHash, adminHash] = await Promise.all([
+    bcrypt.hash(demoPasswords.customer, 12),
+    bcrypt.hash(demoPasswords.agent, 12),
+    bcrypt.hash(demoPasswords.admin, 12),
+  ]);
 
   // ── Create demo users ─────────────────────────────────────────────────────
   logger.info('Creating demo users...');
   const [customer, agent, admin] = await db
     .insert(users)
     .values([
-      { email: 'customer@demo.com', passwordHash, name: 'Demo Customer', role: 'CUSTOMER' },
-      { email: 'agent@demo.com', passwordHash, name: 'Demo Agent', role: 'AGENT' },
-      { email: 'admin@demo.com', passwordHash, name: 'Demo Admin', role: 'ADMIN' },
+      { email: 'customer@demo.com', passwordHash: customerHash, name: 'Demo Customer', role: 'CUSTOMER' },
+      { email: 'agent@demo.com', passwordHash: agentHash, name: 'Demo Agent', role: 'AGENT' },
+      { email: 'admin@demo.com', passwordHash: adminHash, name: 'Demo Admin', role: 'ADMIN' },
     ])
     .returning({ id: users.id, email: users.email, role: users.role });
 

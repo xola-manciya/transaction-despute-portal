@@ -70,10 +70,10 @@ export class AgentService {
         reason: disputes.reason,
         createdAt: disputes.createdAt,
         assignedTo: disputes.assignedTo,
-        customerName: users.name,
-        // M-02: Mask email in the queue listing to limit PII exposure to agents
-        // who have not yet been assigned the dispute.
-        customerEmail: sql<string>`regexp_replace(${users.email}, '(.).*@', '\1***@')`,
+        // M-02: Mask both name and email in the queue listing — PII should not
+        // be visible until the dispute is assigned to a specific agent.
+        customerName: sql<string>`regexp_replace(${users.name}, '(.).*', '\\1***')`,
+        customerEmail: sql<string>`regexp_replace(${users.email}, '(.).*@', '\\1***@')`,
         transactionAmount: transactions.amount,
         transactionMerchant: transactions.merchant,
       })

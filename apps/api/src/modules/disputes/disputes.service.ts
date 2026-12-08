@@ -238,6 +238,11 @@ export class DisputesService {
       };
     }
 
+    // N-05: Explicit role allowlist — only AGENT/ADMIN reach this path
+    if (role !== 'AGENT' && role !== 'ADMIN') {
+      throw new AppError(403, 'FORBIDDEN', 'Access denied');
+    }
+
     // AGENT / ADMIN — offset-based pagination across all disputes
     const conditions = status ? [eq(disputes.status, status)] : [];
 
@@ -314,8 +319,10 @@ export class DisputesService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
-    // H-04: Agents may only act on disputes assigned to them (unless ADMIN)
-    if (actorRole === 'AGENT' && dispute.assignedTo !== null && dispute.assignedTo !== actorId) {
+    // H-04: Agents may only act on disputes assigned to them. Removing the
+    // `!== null` exception so unassigned disputes are also protected — any
+    // agent could otherwise act on them.
+    if (actorRole === 'AGENT' && dispute.assignedTo !== actorId) {
       throw new AppError(403, 'FORBIDDEN', 'This dispute is assigned to another agent');
     }
 
@@ -391,8 +398,8 @@ export class DisputesService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
-    // H-04: Agents may only act on disputes assigned to them
-    if (actorRole === 'AGENT' && dispute.assignedTo !== null && dispute.assignedTo !== actorId) {
+    // H-04: See updateStatus — same fix: no null exception for unassigned disputes
+    if (actorRole === 'AGENT' && dispute.assignedTo !== actorId) {
       throw new AppError(403, 'FORBIDDEN', 'This dispute is assigned to another agent');
     }
 

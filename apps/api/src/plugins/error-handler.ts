@@ -45,6 +45,18 @@ const errorHandlerPlugin: FastifyPluginAsync = async (fastify) => {
       });
     }
 
+    // 413 payload too large (from the streaming size limiter in documents.service)
+    if (statusCode === 413) {
+      return reply.status(413).send({
+        type: 'https://portal.internal/errors/payload-too-large',
+        title: 'Payload Too Large',
+        status: 413,
+        detail: message,
+        instance: request.url,
+        requestId: request.id,
+      });
+    }
+
     // 429 rate limit
     if (statusCode === 429) {
       return reply.status(429).send({

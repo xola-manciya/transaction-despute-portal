@@ -30,20 +30,21 @@ import { routes as notificationsRoutes } from './modules/notifications/notificat
 import { OutboxRelay } from './workers/outbox-relay.js';
 
 export async function buildApp() {
-  // C-02: Prevent an unhandled rejection from the outbox relay (or any other
-  // background work) from crashing the API process under Node's default
-  // --unhandled-rejections=throw policy (Node ≥ 15).
+  // N-04: Exit on unhandled rejection so the process restarter (ECS, PM2, Docker)
+  // can spin up a clean replica rather than leaving a corrupted-state process alive.
   process.on('unhandledRejection', (reason) => {
-    console.error('Unhandled rejection (non-fatal):', reason);
+    console.error('Unhandled rejection — exiting:', reason);
+    process.exit(1);
   });
 
   const fastify = Fastify({
     logger: {
       level: config.LOG_LEVEL,
     },
-    // H-06: Trust the ALB/nginx hop so rate-limit and X-Forwarded-For use the
-    // real client IP rather than the proxy's address.
-    trustProxy: true,
+    // H-06: Trust exactly one proxy hop (the ALB/nginx) so rate-limit and
+    // X-Forwarded-For use the real client IP rather than the proxy's address.
+    // The function form (not `true`) prevents spoofing beyond the first hop.
+    trustProxy: (_addr: string, hop: number) => hop === 0,
     requestIdHeader: 'x-request-id',
     genReqId: (req) => {
       const h = req.headers['x-request-id'];

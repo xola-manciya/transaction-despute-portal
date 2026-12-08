@@ -103,6 +103,12 @@ export class OutboxRelay {
               .set({ processedAt: new Date() })
               .where(eq(outboxEvents.id, row.id));
           } catch (err) {
+            // C-03: Circuit-open throws are intentional skips, not real failures —
+            // don't penalise the row's attempts counter or we'll exhaust retries
+            // while Redis is merely temporarily unreachable.
+            if (err instanceof Error && err.message.includes('circuit open')) {
+              return;
+            }
             this.log.error(err, `outbox relay: failed to process event ${row.id}`);
             await tx
               .update(outboxEvents)

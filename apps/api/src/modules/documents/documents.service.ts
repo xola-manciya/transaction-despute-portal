@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { S3Client } from '@aws-sdk/client-s3';
-import { disputes, disputeDocuments } from '../../db/schema.js';
+import { disputes, disputeDocuments, disputeHistory } from '../../db/schema.js';
 import type { Db } from '../../db/index.js';
 import { AppError } from '../../shared/errors.js';
 import { config } from '../../shared/config.js';
@@ -65,8 +65,18 @@ export class DocumentsService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
-    if (role === 'CUSTOMER' && dispute.userId !== userId) {
+    // N-05: Allowlist — only AGENT/ADMIN bypass the ownership check
+    if (role !== 'AGENT' && role !== 'ADMIN' && dispute.userId !== userId) {
       throw new AppError(403, 'FORBIDDEN', 'You do not have access to this dispute');
+    }
+
+    // H-05: Customers may only upload when the dispute is awaiting more information
+    if (role === 'CUSTOMER' && dispute.status !== 'MORE_INFO_REQUESTED') {
+      throw new AppError(
+        422,
+        'INVALID_DISPUTE_STATE',
+        'Documents can only be uploaded when more information has been requested',
+      );
     }
 
     // L-03: Do not echo the user-supplied content-type back in the error message.
@@ -99,7 +109,8 @@ export class DocumentsService {
     const [countResult] = await this.db
       .select({ count: sql<number>`count(*)::int` })
       .from(disputeDocuments)
-      .where(eq(disputeDocuments.disputeId, disputeId));
+      .where(eq(disputeDocuments.disputeId, disputeId))
+      .limit(1);
     if ((countResult?.count ?? 0) >= MAX_DOCS_PER_DISPUTE) {
       file.body.resume();
       throw new AppError(
@@ -188,6 +199,23 @@ export class DocumentsService {
       throw new AppError(500, 'INTERNAL_ERROR', 'Failed to save document record');
     }
 
+    // H-05: Trigger uploadDocuments transition — once the customer has uploaded
+    // all requested documents the dispute returns to UNDER_REVIEW automatically.
+    const newCount = (countResult?.count ?? 0) + 1;
+    if (role === 'CUSTOMER' && dispute.status === 'MORE_INFO_REQUESTED' && newCount >= MAX_DOCS_PER_DISPUTE) {
+      await this.db
+        .update(disputes)
+        .set({ status: 'UNDER_REVIEW', updatedAt: new Date() })
+        .where(and(eq(disputes.id, disputeId), eq(disputes.status, 'MORE_INFO_REQUESTED')));
+      await this.db.insert(disputeHistory).values({
+        disputeId,
+        actorId: userId,
+        fromStatus: 'MORE_INFO_REQUESTED',
+        toStatus: 'UNDER_REVIEW',
+        note: 'All requested documents uploaded — dispute returned to review',
+      });
+    }
+
     const url = await this.getPresignedUrl(s3Key);
 
     return {
@@ -215,7 +243,8 @@ export class DocumentsService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
-    if (role === 'CUSTOMER' && dispute.userId !== userId) {
+    // N-05: Same allowlist pattern as upload
+    if (role !== 'AGENT' && role !== 'ADMIN' && dispute.userId !== userId) {
       throw new AppError(403, 'FORBIDDEN', 'You do not have access to this dispute');
     }
 

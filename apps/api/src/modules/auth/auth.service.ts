@@ -78,7 +78,7 @@ export class AuthService {
     ) => string,
   ) {}
 
-  async register(body: RegisterBody): Promise<TokenPair> {
+  async register(body: RegisterBody): Promise<TokenPair | { silentConflict: true }> {
     // Check for duplicate email
     const existing = await this.db
       .select({ id: users.id })
@@ -87,13 +87,9 @@ export class AuthService {
       .limit(1);
 
     if (existing.length > 0) {
-      // M-03: Don't echo the email address in the error — that leaks which
-      // addresses are registered and aids credential-stuffing attacks.
-      throw new AppError(
-        409,
-        'EMAIL_ALREADY_EXISTS',
-        'An account with this email address already exists',
-      );
+      // M-03: Return a sentinel instead of throwing 409 so the route can send
+      // a 202 that reveals nothing about which addresses are registered.
+      return { silentConflict: true };
     }
 
     // Hash password

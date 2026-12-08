@@ -1,12 +1,40 @@
 ﻿import { z } from 'zod';
 import crypto from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { NotificationsService } from './notifications.service.js';
 import { NotificationListResponseSchema } from './notifications.schema.js';
 import { authenticate } from '../../shared/guards.js';
 
+// H-07: Maximum concurrent SSE connections per user — prevents connection exhaustion
+const MAX_SSE_CONNS_PER_USER = 3;
+
 export const routes: FastifyPluginAsyncZod = async (fastify) => {
   const notificationsService = new NotificationsService(fastify.db, fastify.redis);
+
+  // H-07: One shared Redis subscriber fans messages out to all active SSE connections
+  // instead of creating a new Redis connection per client.
+  const sseFanout = new Map<string, Set<ServerResponse>>();
+  let sharedSub: ReturnType<typeof fastify.redis.duplicate> | null = null;
+
+  async function ensureSharedSub(): Promise<void> {
+    if (sharedSub) return;
+    sharedSub = fastify.redis.duplicate();
+    sharedSub.on('pmessage', (_pat: string, channel: string, message: string) => {
+      const userId = channel.slice('notifications:'.length);
+      for (const res of sseFanout.get(userId) ?? []) {
+        try { res.write(`data: ${message}\n\n`); } catch { /* client already disconnected */ }
+      }
+    });
+    await sharedSub.psubscribe('notifications:*');
+  }
+
+  fastify.addHook('onClose', async () => {
+    if (sharedSub) {
+      try { await sharedSub.punsubscribe(); await sharedSub.quit(); } catch { /* ignore */ }
+      sharedSub = null;
+    }
+  });
 
   // ── POST /api/notifications/ticket ────────────────────────────────────────
   // Issues a 30-second one-time ticket the client exchanges for an SSE stream.
@@ -52,6 +80,12 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       // One-time use — delete immediately after validation
       await fastify.redis.del(`sse:ticket:${ticket}`);
 
+      // H-07: Cap connections per user before allocating any resources
+      const existing = sseFanout.get(userId);
+      if (existing && existing.size >= MAX_SSE_CONNS_PER_USER) {
+        return reply.code(429).send({ error: 'Too many concurrent SSE connections for this user' });
+      }
+
       // Take full control of the response lifecycle
       reply.hijack();
 
@@ -62,13 +96,16 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no', // disable nginx buffering
       });
-      const unreadCount = await notificationsService.getUnreadCount(userId);
 
+      const unreadCount = await notificationsService.getUnreadCount(userId);
       res.write(`data: ${JSON.stringify({ type: 'connected', unreadCount })}\n\n`);
 
-      // H-07: Dedicated Redis subscriber per SSE connection. Register cleanup
-      // BEFORE the first await that could fail so the connection is always freed.
-      const subscriber = fastify.redis.duplicate();
+      // Register this connection in the fan-out map before any further await
+      if (!sseFanout.has(userId)) sseFanout.set(userId, new Set());
+      sseFanout.get(userId)!.add(res);
+
+      // Start the shared subscriber lazily (only once across all connections)
+      await ensureSharedSub();
 
       // Keepalive ping every 30 seconds to prevent proxy timeouts
       const pingInterval = setInterval(() => {
@@ -79,24 +116,12 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         }
       }, 30_000);
 
-      // Register cleanup immediately after subscriber creation — before any await
-      res.on('close', async () => {
+      res.on('close', () => {
         clearInterval(pingInterval);
-        try {
-          await subscriber.unsubscribe();
-          await subscriber.quit();
-        } catch {
-          // ignore errors during cleanup
-        }
-      });
-
-      await subscriber.subscribe(`notifications:${userId}`);
-
-      subscriber.on('message', (_channel: string, message: string) => {
-        try {
-          res.write(`data: ${message}\n\n`);
-        } catch {
-          // Client already disconnected; cleanup handled by 'close' above
+        const conns = sseFanout.get(userId);
+        if (conns) {
+          conns.delete(res);
+          if (conns.size === 0) sseFanout.delete(userId);
         }
       });
     },

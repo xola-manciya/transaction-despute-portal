@@ -108,16 +108,16 @@ describe('AuthService', () => {
       expect(mockRedis.set).toHaveBeenCalledOnce();
     });
 
-    it('throws AppError 409 when the email already exists', async () => {
+    it('returns silentConflict: true when the email already exists (M-03)', async () => {
       // db returns an existing user
       mockDb._selectResult.limit.mockResolvedValueOnce([{ id: 'existing-id' }]);
 
-      await expect(
-        service.register({ email: 'taken@example.com', password: 'Demo1234!', name: 'Taken' }),
-      ).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'EMAIL_ALREADY_EXISTS',
+      const result = await service.register({
+        email: 'taken@example.com',
+        password: 'Demo1234!',
+        name: 'Taken',
       });
+      expect(result).toMatchObject({ silentConflict: true });
     });
   });
 

@@ -8,7 +8,7 @@ function makeMockDb() {
   const chain = {
     from: vi.fn().mockReturnThis(),
     where: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockResolvedValue([]),
+    orderBy: vi.fn().mockReturnThis(),
     limit: vi.fn().mockResolvedValue([]),
   };
 
@@ -107,7 +107,7 @@ describe('NotificationsService', () => {
 
   describe('list', () => {
     it('returns notifications with correct unreadCount', async () => {
-      mockDb._chain.orderBy.mockResolvedValueOnce([
+      mockDb._chain.limit.mockResolvedValueOnce([
         makeNotification({ read: false }),
         makeNotification({ id: 'notif-2', read: true }),
         makeNotification({ id: 'notif-3', read: false }),
@@ -120,7 +120,7 @@ describe('NotificationsService', () => {
     });
 
     it('returns empty list with unreadCount 0 when no notifications', async () => {
-      mockDb._chain.orderBy.mockResolvedValueOnce([]);
+      mockDb._chain.limit.mockResolvedValueOnce([]);
 
       const result = await service.list('user-id-1');
 

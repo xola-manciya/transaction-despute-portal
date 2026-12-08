@@ -68,7 +68,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@pgbouncer:6432/${POSTGRES_DB:-portal}
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_secret}@redis:6379
       JWT_SECRET: ${JWT_SECRET:-change_me_in_production_at_least_32_chars}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
+      # M-10: JWT_REFRESH_SECRET removed — config.ts marks it optional and the
+      # app derives refresh-token signing from JWT_SECRET when it is absent.
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
       # moto simulates AWS S3 locally; remove S3_ENDPOINT and set real AWS creds in production
@@ -92,7 +93,7 @@ services:
       minio:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
   # M-08: Dedicated outbox-relay worker so the relay runs in exactly one process
   # rather than in every API replica.  Uses the same image as the api service
@@ -105,7 +106,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@pgbouncer:6432/${POSTGRES_DB:-portal}
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_secret}@redis:6379
       JWT_SECRET: ${JWT_SECRET:-change_me_in_production_at_least_32_chars}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
+      # M-10: JWT_REFRESH_SECRET removed (optional in config.ts)
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
       AWS_REGION: ${AWS_REGION:-us-east-1}
@@ -136,7 +137,7 @@ services:
     depends_on:
       - api
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
 
   prometheus:
     image: ghcr.io/prometheus/prometheus:latest
