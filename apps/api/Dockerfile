@@ -4,7 +4,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 # Pin pnpm to avoid pnpm@latest behavior changes
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.25.0 --activate
 
 # Copy workspace manifests
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -28,7 +28,7 @@ FROM node:20-alpine AS runtime
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.25.0 --activate
 
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/
