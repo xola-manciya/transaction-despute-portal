@@ -1,24 +1,75 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
+import { useAuthStore } from '../store/auth.store';
 
 const API_BASE_URL = import.meta.env['VITE_API_BASE_URL'] ?? 'http://localhost:3000';
+
+export { API_BASE_URL };
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true, // Send httpOnly cookie for refresh token
 });
 
-// Request interceptor — attach Authorization header
+// Request interceptor — attach Authorization header from Zustand store
 apiClient.interceptors.request.use((config) => {
-  // Token is retrieved from Zustand store; imported here would cause circular deps,
-  // so the store sets it directly on the client's defaults instead.
+  const { accessToken } = useAuthStore.getState();
+  if (accessToken) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`);
+  }
   return config;
 });
 
-// Response interceptor — silent 401 refresh (stub: logic implemented in Phase 2)
+// ── Silent refresh state ──────────────────────────────────────────────────────
+
+type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+
+let isRefreshing = false;
+let refreshQueue: Array<() => void> = [];
+
+function notifyQueue(): void {
+  refreshQueue.forEach((cb) => cb());
+  refreshQueue = [];
+}
+
+// Response interceptor — silent 401 refresh
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: unknown) => {
-    // Phase 2: check if 401, call /api/auth/refresh, retry original request
-    return Promise.reject(error);
+    if (!axios.isAxiosError(error)) return Promise.reject(error);
+
+    const status = error.response?.status;
+    const config = error.config as RetryConfig | undefined;
+
+    // Only intercept 401s that haven't been retried yet
+    if (status !== 401 || !config || config._retry) {
+      return Promise.reject(error);
+    }
+
+    // If a refresh is already in flight, queue this request until it resolves
+    if (isRefreshing) {
+      return new Promise<void>((resolve) => {
+        refreshQueue.push(resolve);
+      }).then(() => apiClient(config));
+    }
+
+    config._retry = true;
+    isRefreshing = true;
+
+    try {
+      const { data } = await apiClient.post<{ accessToken: string }>('/api/auth/refresh');
+      const { user, setAuth } = useAuthStore.getState();
+      if (user) {
+        setAuth(user, data.accessToken);
+      }
+      notifyQueue();
+      // The request interceptor will attach the new token on retry
+      return apiClient(config);
+    } catch {
+      useAuthStore.getState().clearAuth();
+      window.location.href = '/login';
+      return Promise.reject(error);
+    } finally {
+      isRefreshing = false;
+    }
   },
 );
