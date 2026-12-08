@@ -1,4 +1,4 @@
-import speakeasy from 'speakeasy';
+import { generateSecret, generateURI, generateSync, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -7,11 +7,11 @@ import { AppError } from '../../shared/errors.js';
 import type { Db } from '../../db/index.js';
 
 // Allow 1-step (30 second) clock drift on each side
-const WINDOW = 1;
+const EPOCH_TOLERANCE = 30; // seconds (±1 step)
 const STEP_SECONDS = 30;
 // TTL covers the full valid window so a replayed code is blocked until all
 // steps in the window have rolled over.
-const STEP_TTL_SECONDS = (2 * WINDOW + 1) * STEP_SECONDS; // 90 s
+const STEP_TTL_SECONDS = 3 * STEP_SECONDS; // 90 s
 
 export class MfaService {
   constructor(
@@ -20,8 +20,7 @@ export class MfaService {
   ) {}
 
   async generateSecret(userId: string): Promise<string> {
-    const secretObj = speakeasy.generateSecret({ length: 20 });
-    const secret = secretObj.base32;
+    const secret = generateSecret({ length: 20 });
     await this.db.update(users).set({ mfaSecret: secret }).where(eq(users.id, userId));
     return secret;
   }
@@ -35,13 +34,12 @@ export class MfaService {
     if (!user?.mfaSecret) {
       throw new AppError(400, 'MFA_NOT_SETUP', 'MFA secret not set. Call setup first.');
     }
-    const otpAuthUrl = speakeasy.otpauthURL({
-      secret: user.mfaSecret,
-      label: encodeURIComponent(email),
+    const otpauth = generateURI({
       issuer: 'Dispute Portal',
-      encoding: 'base32',
+      label: encodeURIComponent(email),
+      secret: user.mfaSecret,
     });
-    return QRCode.toDataURL(otpAuthUrl);
+    return QRCode.toDataURL(otpauth);
   }
 
   async activate(userId: string, code: string): Promise<void> {
@@ -56,13 +54,8 @@ export class MfaService {
     if (user.mfaEnabled) {
       throw new AppError(409, 'MFA_ALREADY_ENABLED', 'MFA is already enabled.');
     }
-    const valid = speakeasy.totp.verify({
-      secret: user.mfaSecret,
-      encoding: 'base32',
-      token: code,
-      window: WINDOW,
-    });
-    if (!valid) {
+    const result = verifySync({ secret: user.mfaSecret, token: code, epochTolerance: EPOCH_TOLERANCE });
+    if (!result.valid) {
       throw new AppError(401, 'INVALID_MFA_CODE', 'Invalid verification code.');
     }
     await this.db.update(users).set({ mfaEnabled: true }).where(eq(users.id, userId));
@@ -77,13 +70,8 @@ export class MfaService {
     if (!user?.mfaEnabled || !user.mfaSecret) {
       throw new AppError(400, 'MFA_NOT_ENABLED', 'MFA is not enabled.');
     }
-    const valid = speakeasy.totp.verify({
-      secret: user.mfaSecret,
-      encoding: 'base32',
-      token: code,
-      window: WINDOW,
-    });
-    if (!valid) {
+    const result = verifySync({ secret: user.mfaSecret, token: code, epochTolerance: EPOCH_TOLERANCE });
+    if (!result.valid) {
       throw new AppError(401, 'INVALID_MFA_CODE', 'Invalid verification code.');
     }
     await this.db
@@ -104,17 +92,10 @@ export class MfaService {
     // it and reject any replay within the validity window.
     const stepNow = Math.floor(Date.now() / 1000 / STEP_SECONDS);
     let matchedStep: number | null = null;
-    for (let delta = -WINDOW; delta <= WINDOW; delta++) {
+    for (let delta = -1; delta <= 1; delta++) {
       const step = stepNow + delta;
-      const matches = !!speakeasy.totp.verify({
-        secret: user.mfaSecret,
-        encoding: 'base32',
-        token: code,
-        step: STEP_SECONDS,
-        time: step * STEP_SECONDS,
-        window: 0, // exact step only — we iterate ourselves
-      });
-      if (matches) { matchedStep = step; break; }
+      const expected = generateSync({ secret: user.mfaSecret, epoch: step * STEP_SECONDS });
+      if (expected === code) { matchedStep = step; break; }
     }
 
     if (matchedStep === null) return false;
