@@ -49,9 +49,12 @@ const metricsPlugin: FastifyPluginAsync = async (fastify) => {
 
   fastify.addHook('onResponse', async (request, reply) => {
     activeConnections.dec();
+    // Use the route pattern (not the actual URL) to prevent cardinality explosion
+    // from paths like /disputes/:id where :id is a unique UUID per request.
+    const route = request.routeOptions?.url ?? 'unknown';
     const labels = {
       method: request.method,
-      route: request.routeOptions?.url ?? request.url,
+      route,
       status_code: String(reply.statusCode),
     };
     requestTotal.inc(labels);

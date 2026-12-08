@@ -6,7 +6,7 @@ export function useAssignDispute() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (disputeId: string) => {
-      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/assign`);
+      const { data } = await apiClient.post<unknown>(`/api/v1/disputes/${disputeId}/assign`);
       return data;
     },
     onSuccess: (_data, disputeId) => {
@@ -18,12 +18,6 @@ export function useAssignDispute() {
 
 type AgentStatusAction = Extract<DisputeStatus, 'RESOLVED' | 'REJECTED' | 'UNDER_REVIEW'>;
 
-const ACTION_MAP: Record<AgentStatusAction, string> = {
-  RESOLVED: 'APPROVE',
-  REJECTED: 'REJECT',
-  UNDER_REVIEW: 'BACK_TO_REVIEW',
-};
-
 export interface UpdateStatusInput {
   disputeId: string;
   status: AgentStatusAction;
@@ -34,9 +28,9 @@ export function useUpdateDisputeStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ disputeId, status, comment }: UpdateStatusInput) => {
-      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/review`, {
-        action: ACTION_MAP[status],
-        note: comment ?? '',
+      const { data } = await apiClient.patch<unknown>(`/api/v1/disputes/${disputeId}/status`, {
+        status,
+        comment,
       });
       return data;
     },
@@ -56,9 +50,8 @@ export function useRequestMoreInfo() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ disputeId, message }: RequestMoreInfoInput) => {
-      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/review`, {
-        action: 'REQUEST_INFO',
-        note: message,
+      const { data } = await apiClient.post<unknown>(`/api/v1/disputes/${disputeId}/request-info`, {
+        message,
       });
       return data;
     },

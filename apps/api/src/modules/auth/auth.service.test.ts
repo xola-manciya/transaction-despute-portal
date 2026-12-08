@@ -47,11 +47,16 @@ function makeMockDb(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeMockRedis() {
+function makeMockRedis(multiGetResult: string | null = null) {
+  const execMock = vi.fn().mockResolvedValue([[null, multiGetResult], [null, 1]]);
+  const pipelineMock = { get: vi.fn().mockReturnThis(), del: vi.fn().mockReturnThis(), exec: execMock };
   return {
     get: vi.fn().mockResolvedValue(null),
     set: vi.fn().mockResolvedValue('OK'),
     del: vi.fn().mockResolvedValue(1),
+    getdel: vi.fn().mockResolvedValue(null),
+    multi: vi.fn().mockReturnValue(pipelineMock),
+    _execMock: execMock,
   };
 }
 
@@ -215,7 +220,8 @@ describe('AuthService', () => {
 
   describe('refresh', () => {
     it('throws AppError 401 when the refresh token is not in Redis', async () => {
-      mockRedis.get.mockResolvedValueOnce(null);
+      // MULTI/EXEC returns [[null, null], [null, 1]] when key is absent
+      mockRedis._execMock.mockResolvedValueOnce([[null, null], [null, 0]]);
 
       await expect(service.refresh('invalid-token')).rejects.toMatchObject({
         statusCode: 401,

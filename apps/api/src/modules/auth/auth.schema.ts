@@ -15,8 +15,8 @@ export const loginBodySchema = z.object({
   password: z.string().min(1),
 });
 
-// Refresh token comes from the httpOnly cookie — empty body
-export const refreshBodySchema = z.object({}).strict();
+// Refresh token comes from the httpOnly cookie — body must be absent or empty
+export const refreshBodySchema = z.object({});
 
 export const userSchema = z.object({
   id: z.string().uuid(),

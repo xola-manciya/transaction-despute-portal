@@ -6,6 +6,12 @@ function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }
 
+function pgErrorCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code: unknown }).code)
+    : undefined;
+}
+
 function isFastifyError(err: unknown): err is FastifyError {
   return (
     err !== null &&
@@ -17,6 +23,29 @@ function isFastifyError(err: unknown): err is FastifyError {
 
 const errorHandlerPlugin: FastifyPluginAsync = async (fastify) => {
   fastify.setErrorHandler((error: unknown, request, reply) => {
+    // Postgres constraint violations
+    const pgCode = pgErrorCode(error);
+    if (pgCode === '23505') {
+      return reply.status(409).send({
+        type: 'https://portal.internal/errors/conflict',
+        title: 'Conflict',
+        status: 409,
+        detail: 'A record with these values already exists.',
+        instance: request.url,
+        requestId: request.id,
+      });
+    }
+    if (pgCode === '23514') {
+      return reply.status(422).send({
+        type: 'https://portal.internal/errors/check-constraint-violation',
+        title: 'Check Constraint Violation',
+        status: 422,
+        detail: 'The submitted values violate a database constraint.',
+        instance: request.url,
+        requestId: request.id,
+      });
+    }
+
     if (isAppError(error)) {
       return reply.status(error.statusCode).send({
         type: `https://portal.internal/errors/${error.code.toLowerCase().replace(/_/g, '-')}`,

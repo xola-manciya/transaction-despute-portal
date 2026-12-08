@@ -72,8 +72,13 @@ export async function buildApp() {
   await fastify.register(errorHandlerPlugin);
   await fastify.register(correlationIdPlugin);
 
-  // Health check — no auth required
-  fastify.get('/health', { logLevel: 'silent' }, async (_, reply) => {
+  // V-031: /livez — always 200 while the process is running (used by container restart policy)
+  fastify.get('/livez', { logLevel: 'silent' }, async (_, reply) => {
+    return reply.status(200).send({ status: 'ok' });
+  });
+
+  // V-031: /readyz — checks deps; used by load balancer to gate traffic
+  fastify.get('/readyz', { logLevel: 'silent' }, async (_, reply) => {
     const checks = { db: false, redis: false, minio: false };
 
     // PostgreSQL
@@ -105,6 +110,11 @@ export async function buildApp() {
     return reply
       .status(allHealthy ? 200 : 503)
       .send({ status: allHealthy ? 'ok' : 'degraded', ...checks });
+  });
+
+  // Keep /health as a redirect alias for backwards compatibility
+  fastify.get('/health', { logLevel: 'silent' }, async (_, reply) => {
+    return reply.redirect('/readyz');
   });
 
   // Module routes under /api prefix

@@ -166,7 +166,11 @@ export class AuthService {
 
   async refresh(refreshToken: string): Promise<TokenPair> {
     const redisKey = `refresh:${refreshToken}`;
-    const userId = await this.redis.get(redisKey);
+
+    // V-023: Atomically consume the old token so two concurrent refresh requests
+    // cannot both succeed with the same token (token-reuse detection).
+    const pipeline = await this.redis.multi().get(redisKey).del(redisKey).exec();
+    const userId = (pipeline?.[0]?.[1] ?? null) as string | null;
 
     if (!userId) {
       throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
@@ -185,12 +189,8 @@ export class AuthService {
       .limit(1);
 
     if (!user) {
-      await this.redis.del(redisKey);
       throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token belongs to a deleted user');
     }
-
-    // Rotate: delete old token before issuing a new pair
-    await this.redis.del(redisKey);
 
     return this.generateTokenPair(user);
   }

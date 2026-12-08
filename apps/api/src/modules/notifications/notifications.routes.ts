@@ -5,6 +5,7 @@ import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { NotificationsService } from './notifications.service.js';
 import { NotificationListResponseSchema } from './notifications.schema.js';
 import { authenticate } from '../../shared/guards.js';
+import { config } from '../../shared/config.js';
 
 // H-07: Maximum concurrent SSE connections per user — prevents connection exhaustion
 const MAX_SSE_CONNS_PER_USER = 3;
@@ -26,10 +27,24 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         try { res.write(`data: ${message}\n\n`); } catch { /* client already disconnected */ }
       }
     });
+    // V-026: Reconnect the subscriber if it drops — prevents silent message loss
+    sharedSub.on('error', (err) => {
+      fastify.log.error({ err }, 'SSE shared subscriber error — reconnecting');
+      sharedSub = null;
+      // Re-subscribe lazily on the next SSE connection or message delivery attempt
+    });
     await sharedSub.psubscribe('notifications:*');
   }
 
   fastify.addHook('onClose', async () => {
+    // V-027: Drain all active SSE connections so clients get a clean close
+    for (const conns of sseFanout.values()) {
+      for (const res of conns) {
+        try { res.end(); } catch { /* already closed */ }
+      }
+    }
+    sseFanout.clear();
+
     if (sharedSub) {
       try { await sharedSub.punsubscribe(); await sharedSub.quit(); } catch { /* ignore */ }
       sharedSub = null;
@@ -95,6 +110,9 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no', // disable nginx buffering
+        // V-006: CORS for SSE — EventSource follows redirects without CORS headers
+        'Access-Control-Allow-Origin': config.CORS_ORIGIN,
+        'Access-Control-Allow-Credentials': 'true',
       });
 
       const unreadCount = await notificationsService.getUnreadCount(userId);

@@ -23,7 +23,7 @@ export interface QueueResponse {
   data: QueueItem[];
   total: number;
   page: number;
-  totalPages: number;
+  limit: number;
 }
 
 export function useAgentQueue(query: AgentQueueQuery = {}) {
@@ -32,7 +32,7 @@ export function useAgentQueue(query: AgentQueueQuery = {}) {
     queryFn: async (): Promise<QueueResponse> => {
       const params: Record<string, string | number> = {};
       if (query.status !== undefined) params['status'] = query.status;
-      if (query.assignedToMe) params['assignedTo'] = 'me';
+      if (query.assignedToMe) params['assignedToMe'] = 'true';
       if (query.page !== undefined) params['page'] = query.page;
       if (query.limit !== undefined) params['limit'] = query.limit;
       const { data } = await apiClient.get<QueueResponse>('/api/v1/agent/queue', { params });

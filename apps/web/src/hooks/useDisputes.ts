@@ -60,7 +60,7 @@ export function useCancelDispute(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (): Promise<Dispute> => {
-      const { data } = await apiClient.patch<Dispute>(`/api/v1/disputes/${id}/cancel`);
+      const { data } = await apiClient.delete<Dispute>(`/api/v1/disputes/${id}`);
       return data;
     },
     onSuccess: () => {
@@ -92,10 +92,13 @@ export function useDocumentUrl(disputeId: string, docId: string, enabled = false
   return useQuery({
     queryKey: ['document-url', disputeId, docId],
     queryFn: async (): Promise<string> => {
-      const { data } = await apiClient.get<{ url: string }>(
-        `/api/v1/disputes/${disputeId}/documents/${docId}`,
+      // GET /:id/documents returns presigned URLs — find the specific doc by id
+      const { data } = await apiClient.get<{ data: DisputeDocument[] }>(
+        `/api/v1/disputes/${disputeId}/documents`,
       );
-      return data.url;
+      const doc = data.data.find((d) => d.id === docId);
+      if (!doc?.url) throw new Error(`Document ${docId} not found`);
+      return doc.url;
     },
     enabled,
     staleTime: 1000 * 60 * 10, // 10 min — URL valid for 15 min

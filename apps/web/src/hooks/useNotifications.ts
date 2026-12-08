@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, API_BASE_URL } from '../lib/api-client';
 import { useAuthStore } from '../store/auth.store';
-import type { Notification, NotificationsResponse } from '../types';
+import type { NotificationsResponse } from '../types';
 
 export function useNotifications(page = 1) {
   return useQuery({
@@ -33,9 +33,7 @@ export function useMarkAllRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (): Promise<void> => {
-      const cached = queryClient.getQueryData<NotificationsResponse>(['notifications', 1]);
-      const unread = cached?.data.filter((n: Notification) => !n.read) ?? [];
-      await Promise.all(unread.map((n) => apiClient.patch(`/api/v1/notifications/${n.id}/read`)));
+      await apiClient.patch('/api/v1/notifications/read-all');
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });

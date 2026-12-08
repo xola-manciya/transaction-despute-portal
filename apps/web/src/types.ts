@@ -90,9 +90,13 @@ export interface DisputeHistoryEntry {
 export interface DisputeDocument {
   id: string;
   filename: string;
-  mimeType: string;
+  contentType: string;
+  mimeType?: string;
   sizeBytes: number;
-  uploadedAt: string;
+  uploadedById: string;
+  uploadedAt?: string;
+  createdAt: string;
+  url: string;
 }
 
 export interface DisputeDetailResponse {

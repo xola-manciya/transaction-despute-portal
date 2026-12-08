@@ -105,10 +105,12 @@ export function DisputeReviewPage() {
   const openDocument = async (docId: string) => {
     setViewingDocId(docId);
     try {
-      const { data: urlData } = await apiClient.get<{ url: string }>(
-        `/api/disputes/${disputeId}/documents/${docId}`,
+      // List all docs then find the presigned URL for this doc
+      const { data: listData } = await apiClient.get<{ data: Array<{ id: string; url: string }> }>(
+        `/api/v1/disputes/${disputeId}/documents`,
       );
-      window.open(urlData.url, '_blank', 'noopener,noreferrer');
+      const urlData = listData.data.find((d) => d.id === docId);
+      if (urlData?.url) window.open(urlData.url, '_blank', 'noopener,noreferrer');
     } catch {
       // silently fail — the button will reset
     } finally {
@@ -141,11 +143,13 @@ export function DisputeReviewPage() {
     );
   }
 
-  const { dispute, history, documents } = data;
+  // API returns a flat object — dispute fields are at the top level
+  const dispute = data;
+  const { history, documents } = data;
   const status = dispute.status;
   const isMyDispute =
     user?.role === 'ADMIN' ||
-    (dispute.assignedTo !== null && dispute.assignedTo === user?.id);
+    (dispute.agentId !== null && dispute.agentId === user?.id);
   const isClosed = status === 'RESOLVED' || status === 'REJECTED' || status === 'CANCELLED';
 
   return (
@@ -198,68 +202,64 @@ export function DisputeReviewPage() {
                 <dt className="text-xs text-slate-500">Last updated</dt>
                 <dd className="text-slate-700">{formatDateTime(dispute.updatedAt)}</dd>
               </div>
-              {dispute.assignedTo && (
+              {dispute.agentId && (
                 <div>
                   <dt className="text-xs text-slate-500">Assigned to</dt>
-                  <dd className="text-slate-700 font-mono text-xs">{dispute.assignedTo.slice(0, 8)}…</dd>
+                  <dd className="text-slate-700 font-mono text-xs">{dispute.agentId.slice(0, 8)}…</dd>
                 </div>
               )}
             </dl>
           </section>
 
           {/* Customer info */}
-          {dispute.customer && (
-            <section className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                Customer
-              </h2>
-              <dl className="space-y-2.5 text-sm">
-                <div>
-                  <dt className="text-xs text-slate-500">Name</dt>
-                  <dd className="font-medium text-slate-900">{dispute.customer.name}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Email</dt>
-                  <dd className="text-slate-700">{dispute.customer.email}</dd>
-                </div>
-              </dl>
-            </section>
-          )}
+          <section className="rounded-lg border border-slate-200 bg-white px-5 py-4">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+              Customer
+            </h2>
+            <dl className="space-y-2.5 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">Name</dt>
+                <dd className="font-medium text-slate-900">{dispute.customer.name}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Email</dt>
+                <dd className="text-slate-700">{dispute.customer.email}</dd>
+              </div>
+            </dl>
+          </section>
 
           {/* Transaction info */}
-          {dispute.transaction && (
-            <section className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                Transaction
-              </h2>
-              <dl className="space-y-2.5 text-sm">
-                <div>
-                  <dt className="text-xs text-slate-500">Merchant</dt>
-                  <dd className="font-medium text-slate-900">{dispute.transaction.merchant}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Amount</dt>
-                  <dd className="text-slate-900 font-semibold">
-                    {formatCurrency(dispute.transaction.amount)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Type</dt>
-                  <dd className="text-slate-700">{dispute.transaction.type}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Date</dt>
-                  <dd className="text-slate-700">{formatDate(dispute.transaction.date)}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Reference</dt>
-                  <dd className="font-mono text-xs text-slate-700 break-all">
-                    {dispute.transaction.reference}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          )}
+          <section className="rounded-lg border border-slate-200 bg-white px-5 py-4">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+              Transaction
+            </h2>
+            <dl className="space-y-2.5 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">Merchant</dt>
+                <dd className="font-medium text-slate-900">{dispute.transaction.merchant}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Amount</dt>
+                <dd className="text-slate-900 font-semibold">
+                  {formatCurrency(parseFloat(dispute.transaction.amount))}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Type</dt>
+                <dd className="text-slate-700">{dispute.transaction.type}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Date</dt>
+                <dd className="text-slate-700">{formatDate(dispute.transaction.date)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Reference</dt>
+                <dd className="font-mono text-xs text-slate-700 break-all">
+                  {dispute.transaction.reference}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
 
         {/* ── Center panel: Description + History + Documents ── */}
@@ -331,13 +331,13 @@ export function DisputeReviewPage() {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <MimeTypeBadge mimeType={doc.mimeType} />
+                        <MimeTypeBadge mimeType={doc.contentType} />
                         <p className="text-sm font-medium text-slate-800 truncate">
                           {doc.filename}
                         </p>
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500">
-                        {formatBytes(doc.sizeBytes)} · {formatDate(doc.uploadedAt)}
+                        {formatBytes(doc.sizeBytes)} · {formatDate(doc.createdAt)}
                       </p>
                     </div>
                     <button

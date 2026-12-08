@@ -9,8 +9,10 @@ import {
   integer,
   numeric,
   index,
+  uniqueIndex,
   jsonb,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -124,6 +126,10 @@ export const disputes = pgTable(
     index('disputes_status_created_idx').on(table.status, table.createdAt),
     // Agent queue: filter by assignedTo
     index('disputes_assigned_to_idx').on(table.assignedTo),
+    // V-018: Partial unique index — one active dispute per transaction at DB level
+    uniqueIndex('disputes_active_transaction_uniq')
+      .on(table.transactionId)
+      .where(sql`status IN ('PENDING', 'UNDER_REVIEW', 'MORE_INFO_REQUESTED')`),
   ],
 );
 

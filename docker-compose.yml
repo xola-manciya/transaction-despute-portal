@@ -143,8 +143,9 @@ services:
     image: ghcr.io/prometheus/prometheus:latest
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    # V-041: Bind to localhost only — monitoring UIs must not be publicly reachable
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     depends_on:
       - api
 
@@ -158,8 +159,9 @@ services:
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+    # V-041: Bind to localhost only — monitoring UIs must not be publicly reachable
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
 
 volumes:
   postgres_data:

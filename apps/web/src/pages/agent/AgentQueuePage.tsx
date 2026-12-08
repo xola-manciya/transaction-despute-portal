@@ -46,7 +46,7 @@ export function AgentQueuePage() {
     limit,
   });
 
-  const totalPages = data?.totalPages ?? 1;
+  const totalPages = data ? Math.ceil(data.total / (data.limit || 20)) : 1;
 
   return (
     <div>
