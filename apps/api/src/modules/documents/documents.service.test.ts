@@ -4,9 +4,9 @@ import { Readable } from 'node:stream';
 // Mock config before importing anything that transitively imports it
 vi.mock('../../shared/config.js', () => ({
   config: {
-    STORAGE_BUCKET: 'dispute-documents',
-    STORAGE_ENDPOINT: 'http://minio:9000',
-    STORAGE_REGION: 'us-east-1',
+    S3_BUCKET: 'dispute-documents',
+    S3_ENDPOINT: 'http://moto:5000',
+    AWS_REGION: 'us-east-1',
     DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
     REDIS_URL: 'redis://localhost:6379',
   },

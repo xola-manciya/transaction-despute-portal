@@ -50,23 +50,36 @@ export function useNotificationStream(): void {
   useEffect(() => {
     if (!accessToken) return;
 
-    const url = new URL(`${API_BASE_URL}/api/notifications/stream`);
-    url.searchParams.set('token', accessToken);
+    let es: EventSource | null = null;
+    let cancelled = false;
 
-    const es = new EventSource(url.toString(), { withCredentials: true });
+    // Fetch a 30-second one-time ticket — the JWT must never appear in a URL
+    apiClient
+      .post<{ ticket: string }>('/api/notifications/ticket')
+      .then(({ data }) => {
+        if (cancelled) return;
+        const url = new URL(`${API_BASE_URL}/api/notifications/stream`);
+        url.searchParams.set('ticket', data.ticket);
 
-    es.onmessage = (event: MessageEvent<string>) => {
-      try {
-        const parsed = JSON.parse(event.data) as Record<string, unknown>;
-        if (parsed['type'] === 'ping') return;
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      } catch {
-        // ignore malformed events
-      }
-    };
+        es = new EventSource(url.toString(), { withCredentials: true });
+
+        es.onmessage = (event: MessageEvent<string>) => {
+          try {
+            const parsed = JSON.parse(event.data) as Record<string, unknown>;
+            if (parsed['type'] === 'ping') return;
+            void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          } catch {
+            // ignore malformed events
+          }
+        };
+      })
+      .catch(() => {
+        // ticket fetch failed — polling fallback (refetchInterval) covers this
+      });
 
     return () => {
-      es.close();
+      cancelled = true;
+      es?.close();
     };
   }, [accessToken, queryClient]);
 }

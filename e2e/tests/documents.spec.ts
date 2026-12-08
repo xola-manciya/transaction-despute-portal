@@ -3,12 +3,14 @@ import { DisputeDetailPage } from '../pages/DisputeDetailPage';
 import {
   loginViaApi,
   getAvailableTransactionId,
+  createDisputeViaApi,
   createDisputeInMoreInfoState,
 } from '../helpers/test-data';
 
 const CUSTOMER_EMAIL = 'customer@demo.com';
 const AGENT_EMAIL = 'agent@demo.com';
 const DEMO_PASSWORD = 'Demo1234!';
+const API_BASE = process.env['API_BASE_URL'] ?? 'http://localhost:3000';
 
 /** Minimal valid PDF bytes as a Buffer (keeps tests independent of file system). */
 function minimalPdfBuffer(): Buffer {
@@ -20,6 +22,50 @@ function minimalPdfBuffer(): Buffer {
       '110\n%%EOF',
   );
 }
+
+test.describe('Document IDOR — cross-customer access is blocked', () => {
+  test('customer B cannot list documents for customer A dispute (403/404)', async () => {
+    const customerAToken = await loginViaApi(CUSTOMER_EMAIL, DEMO_PASSWORD).catch(() => null);
+    // Register a fresh customer B so we don't collide with seeded data
+    const uniqueEmail = `idor-test-${Date.now()}@example.com`;
+    const regRes = await fetch(`${API_BASE}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: uniqueEmail, password: 'Demo1234!', name: 'IDOR Test User' }),
+    });
+    if (!regRes.ok || !customerAToken) {
+      test.skip(true, 'API unavailable — skipping');
+      return;
+    }
+    const regData = (await regRes.json()) as { accessToken: string };
+    const customerBToken = regData.accessToken;
+
+    const transactionId = await getAvailableTransactionId(customerAToken!).catch(() => null);
+    if (!transactionId) {
+      test.skip(true, 'No available transactions for customer A');
+      return;
+    }
+
+    const disputeId = await createDisputeViaApi(
+      customerAToken!,
+      transactionId,
+      'UNAUTHORISED_TRANSACTION',
+      'IDOR test dispute',
+    ).catch(() => null);
+    if (!disputeId) {
+      test.skip(true, 'Could not create dispute');
+      return;
+    }
+
+    // Customer B tries to list documents for customer A's dispute
+    const res = await fetch(`${API_BASE}/api/disputes/${disputeId}/documents`, {
+      headers: { Authorization: `Bearer ${customerBToken}` },
+    });
+
+    // Must be 403 (forbidden) or 404 (dispute not visible to B at all)
+    expect([403, 404]).toContain(res.status);
+  });
+});
 
 test.describe('Document upload — client-side validation and upload flow', () => {
   test('upload fails client-side for file larger than 10 MB', async ({ customerPage }) => {

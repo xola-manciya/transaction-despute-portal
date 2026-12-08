@@ -10,7 +10,7 @@ const API_BASE = process.env['API_BASE_URL'] ?? 'http://localhost:3000';
 
 interface LoginResponse {
   accessToken: string;
-  user: { userId: string; email: string; role: string; name: string };
+  user: { id: string; email: string; role: string; name: string };
 }
 
 interface Transaction {

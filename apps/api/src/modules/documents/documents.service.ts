@@ -23,7 +23,7 @@ export class DocumentsService {
 
   async getPresignedUrl(key: string): Promise<string> {
     const command = new GetObjectCommand({
-      Bucket: config.STORAGE_BUCKET,
+      Bucket: config.S3_BUCKET,
       Key: key,
     });
     return getSignedUrl(this.s3, command, { expiresIn: PRESIGNED_URL_EXPIRY });
@@ -79,7 +79,7 @@ export class DocumentsService {
 
     await this.s3.send(
       new PutObjectCommand({
-        Bucket: config.STORAGE_BUCKET,
+        Bucket: config.S3_BUCKET,
         Key: s3Key,
         Body: countingStream,
         ContentType: file.contentType,
@@ -91,7 +91,7 @@ export class DocumentsService {
       // Clean up oversized upload
       try {
         await this.s3.send(
-          new DeleteObjectCommand({ Bucket: config.STORAGE_BUCKET, Key: s3Key }),
+          new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: s3Key }),
         );
       } catch {
         // best-effort cleanup
@@ -187,7 +187,7 @@ export class DocumentsService {
 
     // Delete from S3
     await this.s3.send(
-      new DeleteObjectCommand({ Bucket: config.STORAGE_BUCKET, Key: doc.storagePath }),
+      new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: doc.storagePath }),
     );
 
     // Delete from DB

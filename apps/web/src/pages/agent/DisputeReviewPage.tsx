@@ -145,7 +145,7 @@ export function DisputeReviewPage() {
   const status = dispute.status;
   const isMyDispute =
     user?.role === 'ADMIN' ||
-    (dispute.assignedTo !== null && dispute.assignedTo === user?.userId);
+    (dispute.assignedTo !== null && dispute.assignedTo === user?.id);
   const isClosed = status === 'RESOLVED' || status === 'REJECTED' || status === 'CANCELLED';
 
   return (

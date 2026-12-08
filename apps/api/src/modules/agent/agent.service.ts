@@ -30,7 +30,7 @@ export class AgentService {
   ) {}
 
   private async getPresignedUrl(key: string): Promise<string> {
-    const command = new GetObjectCommand({ Bucket: config.STORAGE_BUCKET, Key: key });
+    const command = new GetObjectCommand({ Bucket: config.S3_BUCKET, Key: key });
     return getSignedUrl(this.s3, command, { expiresIn: PRESIGNED_URL_EXPIRY });
   }
 

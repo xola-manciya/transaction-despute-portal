@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { apiClient } from '../lib/api-client';
 
 export interface AuthUser {
-  userId: string;
+  id: string;
   email: string;
   name: string;
   role: 'CUSTOMER' | 'AGENT' | 'ADMIN';
