@@ -56,7 +56,7 @@ apiClient.interceptors.response.use(
     isRefreshing = true;
 
     try {
-      const { data } = await apiClient.post<{ accessToken: string }>('/api/auth/refresh');
+      const { data } = await apiClient.post<{ accessToken: string }>('/api/v1/auth/refresh');
       const { user, setAuth } = useAuthStore.getState();
       if (user) {
         setAuth(user, data.accessToken);

@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
 import { sql } from 'drizzle-orm';
 import helmet from '@fastify/helmet';
+import { randomUUID } from 'node:crypto';
 import { config } from './shared/config.js';
 
 // Plugins
@@ -16,6 +17,7 @@ import metricsPlugin from './plugins/metrics.js';
 import errorHandlerPlugin from './plugins/error-handler.js';
 import cookiePlugin from './plugins/cookie.js';
 import minioPlugin from './plugins/minio.js';
+import correlationIdPlugin from './plugins/correlation-id.js';
 
 // Module routes
 import { routes as authRoutes } from './modules/auth/auth.routes.js';
@@ -32,7 +34,12 @@ export async function buildApp() {
     logger: {
       level: config.LOG_LEVEL,
     },
-    requestIdLogLabel: 'requestId',
+    requestIdHeader: 'x-request-id',
+    genReqId: (req) => {
+      const h = req.headers['x-request-id'];
+      return (Array.isArray(h) ? h[0] : h) ?? randomUUID();
+    },
+    requestIdLogLabel: 'correlationId',
   });
 
   // Wire Zod as the native type provider
@@ -52,6 +59,7 @@ export async function buildApp() {
   await fastify.register(metricsPlugin);
   await fastify.register(minioPlugin);
   await fastify.register(errorHandlerPlugin);
+  await fastify.register(correlationIdPlugin);
 
   // Health check — no auth required
   fastify.get('/health', { logLevel: 'silent' }, async (_, reply) => {
@@ -89,13 +97,13 @@ export async function buildApp() {
   });
 
   // Module routes under /api prefix
-  await fastify.register(authRoutes, { prefix: '/api/auth' });
-  await fastify.register(accountsRoutes, { prefix: '/api/accounts' });
-  await fastify.register(transactionsRoutes, { prefix: '/api/transactions' });
-  await fastify.register(disputesRoutes, { prefix: '/api/disputes' });
-  await fastify.register(documentsRoutes, { prefix: '/api/disputes' });
-  await fastify.register(agentRoutes, { prefix: '/api/agent' });
-  await fastify.register(notificationsRoutes, { prefix: '/api/notifications' });
+  await fastify.register(authRoutes, { prefix: '/api/v1/auth' });
+  await fastify.register(accountsRoutes, { prefix: '/api/v1/accounts' });
+  await fastify.register(transactionsRoutes, { prefix: '/api/v1/transactions' });
+  await fastify.register(disputesRoutes, { prefix: '/api/v1/disputes' });
+  await fastify.register(documentsRoutes, { prefix: '/api/v1/disputes' });
+  await fastify.register(agentRoutes, { prefix: '/api/v1/agent' });
+  await fastify.register(notificationsRoutes, { prefix: '/api/v1/notifications' });
 
   const relay = new OutboxRelay(fastify.db, fastify.redis, fastify.log);
   fastify.addHook('onReady', async () => { relay.start(); });

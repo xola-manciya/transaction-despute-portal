@@ -6,7 +6,7 @@ export function useAssignDispute() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (disputeId: string) => {
-      const { data } = await apiClient.patch<unknown>(`/api/agent/disputes/${disputeId}/assign`);
+      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/assign`);
       return data;
     },
     onSuccess: (_data, disputeId) => {
@@ -34,7 +34,7 @@ export function useUpdateDisputeStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ disputeId, status, comment }: UpdateStatusInput) => {
-      const { data } = await apiClient.patch<unknown>(`/api/agent/disputes/${disputeId}/review`, {
+      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/review`, {
         action: ACTION_MAP[status],
         note: comment ?? '',
       });
@@ -56,7 +56,7 @@ export function useRequestMoreInfo() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ disputeId, message }: RequestMoreInfoInput) => {
-      const { data } = await apiClient.patch<unknown>(`/api/agent/disputes/${disputeId}/review`, {
+      const { data } = await apiClient.patch<unknown>(`/api/v1/agent/disputes/${disputeId}/review`, {
         action: 'REQUEST_INFO',
         note: message,
       });

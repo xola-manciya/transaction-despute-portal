@@ -37,7 +37,7 @@ export interface MfaVerifyInput {
 export function useLogin() {
   return useMutation({
     mutationFn: async (input: LoginInput): Promise<LoginResult> => {
-      const { data } = await apiClient.post<LoginResult>('/api/auth/login', input);
+      const { data } = await apiClient.post<LoginResult>('/api/v1/auth/login', input);
       return data;
     },
   });
@@ -46,7 +46,7 @@ export function useLogin() {
 export function useMfaVerify() {
   return useMutation({
     mutationFn: async (input: MfaVerifyInput): Promise<LoginResponse> => {
-      const { data } = await apiClient.post<LoginResponse>('/api/auth/mfa/verify', input);
+      const { data } = await apiClient.post<LoginResponse>('/api/v1/auth/mfa/verify', input);
       return data;
     },
   });
@@ -55,7 +55,7 @@ export function useMfaVerify() {
 export function useRegister() {
   return useMutation({
     mutationFn: async (input: RegisterInput): Promise<LoginResponse> => {
-      const { data } = await apiClient.post<LoginResponse>('/api/auth/register', input);
+      const { data } = await apiClient.post<LoginResponse>('/api/v1/auth/register', input);
       return data;
     },
   });
@@ -64,7 +64,7 @@ export function useRegister() {
 export function useLogout() {
   return useMutation({
     mutationFn: async (): Promise<void> => {
-      await apiClient.post('/api/auth/logout');
+      await apiClient.post('/api/v1/auth/logout');
     },
   });
 }
@@ -72,7 +72,7 @@ export function useLogout() {
 export function useMfaSetup() {
   return useMutation({
     mutationFn: async (): Promise<{ qrCode: string }> => {
-      const { data } = await apiClient.post<{ qrCode: string }>('/api/auth/mfa/setup', {});
+      const { data } = await apiClient.post<{ qrCode: string }>('/api/v1/auth/mfa/setup', {});
       return data;
     },
   });
@@ -81,7 +81,7 @@ export function useMfaSetup() {
 export function useMfaActivate() {
   return useMutation({
     mutationFn: async (code: string): Promise<{ mfaEnabled: boolean }> => {
-      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/auth/mfa/activate', { code });
+      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/v1/auth/mfa/activate', { code });
       return data;
     },
   });
@@ -90,7 +90,7 @@ export function useMfaActivate() {
 export function useMfaDisable() {
   return useMutation({
     mutationFn: async (code: string): Promise<{ mfaEnabled: boolean }> => {
-      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/auth/mfa/disable', { code });
+      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/v1/auth/mfa/disable', { code });
       return data;
     },
   });

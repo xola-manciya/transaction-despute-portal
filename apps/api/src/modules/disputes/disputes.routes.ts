@@ -11,6 +11,7 @@ import {
   RequestMoreInfoSchema,
 } from './disputes.schema.js';
 import { authenticate, requireRole } from '../../shared/guards.js';
+import { checkIdempotency, storeIdempotency } from '../../shared/idempotency.js';
 
 export const routes: FastifyPluginAsyncZod = async (fastify) => {
   const disputesService = new DisputesService(fastify.db, fastify.redis);
@@ -29,7 +30,15 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       },
     },
     async (request, reply) => {
+      const idempotencyKey = request.headers['x-idempotency-key'] as string | undefined;
+      if (idempotencyKey) {
+        const cached = await checkIdempotency<z.infer<typeof DisputeResponseSchema>>(fastify.redis, idempotencyKey);
+        if (cached.cached) return reply.status(201).send(cached.data);
+      }
       const dispute = await disputesService.create(request.user.id, request.body);
+      if (idempotencyKey) {
+        await storeIdempotency(fastify.redis, idempotencyKey, dispute);
+      }
       return reply.status(201).send(dispute);
     },
   );

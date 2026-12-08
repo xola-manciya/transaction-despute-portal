@@ -23,7 +23,7 @@ export function useAgentDispute(disputeId: string) {
   return useQuery({
     queryKey: ['agent-dispute', disputeId] as const,
     queryFn: async (): Promise<AgentDisputeDetail> => {
-      const { data } = await apiClient.get<AgentDisputeDetail>(`/api/disputes/${disputeId}`);
+      const { data } = await apiClient.get<AgentDisputeDetail>(`/api/v1/disputes/${disputeId}`);
       return data;
     },
     enabled: Boolean(disputeId),

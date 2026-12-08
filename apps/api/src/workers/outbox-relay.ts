@@ -7,9 +7,45 @@ const BATCH_SIZE = 10;
 const INTERVAL_MS = 1000;
 const MAX_ATTEMPTS = 5;
 
+type CbState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+
+class CircuitBreaker {
+  private state: CbState = 'CLOSED';
+  private failures = 0;
+  private openAt = 0;
+
+  constructor(
+    private readonly threshold = 5,
+    private readonly resetMs = 10_000,
+  ) {}
+
+  async fire<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.state === 'OPEN') {
+      if (Date.now() - this.openAt < this.resetMs) {
+        throw new Error('circuit open — redis publish skipped');
+      }
+      this.state = 'HALF_OPEN';
+    }
+    try {
+      const result = await fn();
+      this.failures = 0;
+      this.state = 'CLOSED';
+      return result;
+    } catch (err) {
+      this.failures++;
+      if (this.failures >= this.threshold) {
+        this.state = 'OPEN';
+        this.openAt = Date.now();
+      }
+      throw err;
+    }
+  }
+}
+
 export class OutboxRelay {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+  private readonly breaker = new CircuitBreaker();
 
   constructor(
     private readonly db: Db,
@@ -53,9 +89,11 @@ export class OutboxRelay {
             notification: Record<string, unknown>;
           };
 
-          await this.redis.publish(
-            `notifications:${userId}`,
-            JSON.stringify(notification),
+          await this.breaker.fire(() =>
+            this.redis.publish(
+              `notifications:${userId}`,
+              JSON.stringify(notification),
+            ),
           );
 
           await this.db

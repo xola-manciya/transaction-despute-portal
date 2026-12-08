@@ -35,7 +35,7 @@ export function useAgentQueue(query: AgentQueueQuery = {}) {
       if (query.assignedToMe) params['assignedTo'] = 'me';
       if (query.page !== undefined) params['page'] = query.page;
       if (query.limit !== undefined) params['limit'] = query.limit;
-      const { data } = await apiClient.get<QueueResponse>('/api/agent/queue', { params });
+      const { data } = await apiClient.get<QueueResponse>('/api/v1/agent/queue', { params });
       return data;
     },
     refetchInterval: 30000,

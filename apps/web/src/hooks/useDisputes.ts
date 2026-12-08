@@ -25,7 +25,7 @@ export function useDisputes(query: DisputeQuery = {}) {
       };
       if (query.status) params['status'] = query.status;
 
-      const { data } = await apiClient.get<OffsetPage<Dispute>>('/api/disputes', { params });
+      const { data } = await apiClient.get<OffsetPage<Dispute>>('/api/v1/disputes', { params });
       return data;
     },
   });
@@ -35,7 +35,7 @@ export function useDispute(id: string) {
   return useQuery({
     queryKey: ['dispute', id],
     queryFn: async (): Promise<DisputeDetailResponse> => {
-      const { data } = await apiClient.get<DisputeDetailResponse>(`/api/disputes/${id}`);
+      const { data } = await apiClient.get<DisputeDetailResponse>(`/api/v1/disputes/${id}`);
       return data;
     },
     enabled: Boolean(id),
@@ -46,7 +46,7 @@ export function useCreateDispute() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: CreateDisputeInput): Promise<Dispute> => {
-      const { data } = await apiClient.post<Dispute>('/api/disputes', input);
+      const { data } = await apiClient.post<Dispute>('/api/v1/disputes', input);
       return data;
     },
     onSuccess: () => {
@@ -60,7 +60,7 @@ export function useCancelDispute(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (): Promise<Dispute> => {
-      const { data } = await apiClient.patch<Dispute>(`/api/disputes/${id}/cancel`);
+      const { data } = await apiClient.patch<Dispute>(`/api/v1/disputes/${id}/cancel`);
       return data;
     },
     onSuccess: () => {
@@ -77,7 +77,7 @@ export function useUploadDocument(disputeId: string) {
       const formData = new FormData();
       formData.append('file', file);
       const { data } = await apiClient.post<DisputeDocument>(
-        `/api/disputes/${disputeId}/documents`,
+        `/api/v1/disputes/${disputeId}/documents`,
         formData,
       );
       return data;
@@ -93,7 +93,7 @@ export function useDocumentUrl(disputeId: string, docId: string, enabled = false
     queryKey: ['document-url', disputeId, docId],
     queryFn: async (): Promise<string> => {
       const { data } = await apiClient.get<{ url: string }>(
-        `/api/disputes/${disputeId}/documents/${docId}`,
+        `/api/v1/disputes/${disputeId}/documents/${docId}`,
       );
       return data.url;
     },

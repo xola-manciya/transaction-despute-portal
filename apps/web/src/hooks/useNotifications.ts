@@ -8,7 +8,7 @@ export function useNotifications(page = 1) {
   return useQuery({
     queryKey: ['notifications', page],
     queryFn: async (): Promise<NotificationsResponse> => {
-      const { data } = await apiClient.get<NotificationsResponse>('/api/notifications', {
+      const { data } = await apiClient.get<NotificationsResponse>('/api/v1/notifications', {
         params: { page, limit: 20 },
       });
       return data;
@@ -21,7 +21,7 @@ export function useMarkRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (notificationId: string): Promise<void> => {
-      await apiClient.patch(`/api/notifications/${notificationId}/read`);
+      await apiClient.patch(`/api/v1/notifications/${notificationId}/read`);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -35,7 +35,7 @@ export function useMarkAllRead() {
     mutationFn: async (): Promise<void> => {
       const cached = queryClient.getQueryData<NotificationsResponse>(['notifications', 1]);
       const unread = cached?.data.filter((n: Notification) => !n.read) ?? [];
-      await Promise.all(unread.map((n) => apiClient.patch(`/api/notifications/${n.id}/read`)));
+      await Promise.all(unread.map((n) => apiClient.patch(`/api/v1/notifications/${n.id}/read`)));
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -55,10 +55,10 @@ export function useNotificationStream(): void {
 
     // Fetch a 30-second one-time ticket — the JWT must never appear in a URL
     apiClient
-      .post<{ ticket: string }>('/api/notifications/ticket')
+      .post<{ ticket: string }>('/api/v1/notifications/ticket')
       .then(({ data }) => {
         if (cancelled) return;
-        const url = new URL(`${API_BASE_URL}/api/notifications/stream`);
+        const url = new URL(`${API_BASE_URL}/api/v1/notifications/stream`);
         url.searchParams.set('ticket', data.ticket);
 
         es = new EventSource(url.toString(), { withCredentials: true });

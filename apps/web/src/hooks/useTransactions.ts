@@ -25,7 +25,7 @@ export function useTransactions(query: TransactionQuery = {}) {
       if (query.dateTo) params['dateTo'] = query.dateTo;
       if (query.search) params['search'] = query.search;
 
-      const { data } = await apiClient.get<CursorPage<Transaction>>('/api/transactions', { params });
+      const { data } = await apiClient.get<CursorPage<Transaction>>('/api/v1/transactions', { params });
       return data;
     },
     initialPageParam: undefined as string | undefined,
@@ -38,7 +38,7 @@ export function useTransaction(id: string) {
   return useQuery({
     queryKey: ['transaction', id],
     queryFn: async (): Promise<Transaction> => {
-      const { data } = await apiClient.get<Transaction>(`/api/transactions/${id}`);
+      const { data } = await apiClient.get<Transaction>(`/api/v1/transactions/${id}`);
       return data;
     },
     enabled: Boolean(id),

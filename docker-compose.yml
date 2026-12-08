@@ -15,6 +15,24 @@ services:
     ports:
       - "5432:5432"
 
+  pgbouncer:
+    image: bitnami/pgbouncer:latest
+    environment:
+      POSTGRESQL_HOST: postgres
+      POSTGRESQL_PORT: 5432
+      POSTGRESQL_DATABASE: ${POSTGRES_DB:-portal}
+      POSTGRESQL_USERNAME: ${POSTGRES_USER:-portal}
+      POSTGRESQL_PASSWORD: ${POSTGRES_PASSWORD:-portal_secret}
+      PGBOUNCER_DATABASE: ${POSTGRES_DB:-portal}
+      PGBOUNCER_POOL_MODE: transaction
+      PGBOUNCER_MAX_CLIENT_CONN: 100
+      PGBOUNCER_DEFAULT_POOL_SIZE: 20
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "6432:6432"
+
   redis:
     image: redis:7-alpine
     volumes:
@@ -44,7 +62,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@postgres:5432/${POSTGRES_DB:-portal}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@pgbouncer:6432/${POSTGRES_DB:-portal}
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-change_me_in_production_at_least_32_chars}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
@@ -64,8 +82,8 @@ services:
       GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana_admin}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      pgbouncer:
+        condition: service_started
       redis:
         condition: service_healthy
       minio:
