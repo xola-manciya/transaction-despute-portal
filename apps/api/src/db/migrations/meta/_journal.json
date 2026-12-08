@@ -22,6 +22,13 @@
       "when": 1796722126383,
       "tag": "0002_breezy_virginia_dare",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796727272876,
+      "tag": "0003_brainy_thena",
+      "breakpoints": true
     }
   ]
 }

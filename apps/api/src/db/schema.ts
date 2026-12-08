@@ -96,22 +96,35 @@ export const transactions = pgTable(
   (table) => [index('transactions_account_date_idx').on(table.accountId, table.date)],
 );
 
-export const disputes = pgTable('disputes', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  transactionId: uuid('transaction_id')
-    .notNull()
-    .references(() => transactions.id),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id),
-  assignedTo: uuid('assigned_to').references(() => users.id),
-  reason: disputeReasonEnum('reason').notNull(),
-  status: disputeStatusEnum('status').notNull().default('PENDING'),
-  description: text('description').notNull(),
-  agentNote: text('agent_note'),
-  createdAt: timestamp('created_at').notNull().defaultNow(),
-  updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
-});
+export const disputes = pgTable(
+  'disputes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .references(() => transactions.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    assignedTo: uuid('assigned_to').references(() => users.id),
+    reason: disputeReasonEnum('reason').notNull(),
+    status: disputeStatusEnum('status').notNull().default('PENDING'),
+    description: text('description').notNull(),
+    agentNote: text('agent_note'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [
+    // Customer list: filter by userId, order by createdAt
+    index('disputes_user_created_idx').on(table.userId, table.createdAt),
+    // Active-dispute check on create: WHERE transactionId = ? AND status NOT IN (...)
+    index('disputes_transaction_id_idx').on(table.transactionId),
+    // Agent queue: filter by status, order by createdAt
+    index('disputes_status_created_idx').on(table.status, table.createdAt),
+    // Agent queue: filter by assignedTo
+    index('disputes_assigned_to_idx').on(table.assignedTo),
+  ],
+);
 
 export const disputeHistory = pgTable(
   'dispute_history',
@@ -131,20 +144,27 @@ export const disputeHistory = pgTable(
   (table) => [index('dispute_history_dispute_time_idx').on(table.disputeId, table.timestamp)],
 );
 
-export const disputeDocuments = pgTable('dispute_documents', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  disputeId: uuid('dispute_id')
-    .notNull()
-    .references(() => disputes.id, { onDelete: 'cascade' }),
-  filename: varchar('filename', { length: 255 }).notNull(),
-  storagePath: text('storage_path').notNull(),
-  mimeType: varchar('mime_type', { length: 100 }).notNull(),
-  sizeBytes: integer('size_bytes').notNull(),
-  uploadedBy: uuid('uploaded_by')
-    .notNull()
-    .references(() => users.id),
-  uploadedAt: timestamp('uploaded_at').notNull().defaultNow(),
-});
+export const disputeDocuments = pgTable(
+  'dispute_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    disputeId: uuid('dispute_id')
+      .notNull()
+      .references(() => disputes.id, { onDelete: 'cascade' }),
+    filename: varchar('filename', { length: 255 }).notNull(),
+    storagePath: text('storage_path').notNull(),
+    mimeType: varchar('mime_type', { length: 100 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    uploadedBy: uuid('uploaded_by')
+      .notNull()
+      .references(() => users.id),
+    uploadedAt: timestamp('uploaded_at').notNull().defaultNow(),
+  },
+  (table) => [
+    // Document list for a dispute: WHERE disputeId = ?
+    index('dispute_docs_dispute_id_idx').on(table.disputeId),
+  ],
+);
 
 export const notifications = pgTable(
   'notifications',
