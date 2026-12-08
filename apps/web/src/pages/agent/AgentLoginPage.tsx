@@ -83,7 +83,7 @@ export function AgentLoginPage() {
               </svg>
             </div>
             <h1 className="text-xl font-bold text-slate-900">Agent Portal</h1>
-            <p className="mt-1 text-sm text-slate-500">Nisa Finance — Staff Access</p>
+            <p className="mt-1 text-sm text-slate-500">Dispute Portal — Staff Access</p>
           </div>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>

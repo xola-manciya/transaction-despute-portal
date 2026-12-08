@@ -28,21 +28,16 @@ services:
       - "6379:6379"
 
   minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+    image: motoserver/moto:latest
     volumes:
-      - minio_data:/data
+      - minio_data:/tmp/moto
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "curl", "-f", "http://localhost:5000"]
       interval: 10s
       timeout: 5s
       retries: 5
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "5000:5000"
 
   api:
     build:
@@ -55,9 +50,9 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
-      STORAGE_ENDPOINT: http://minio:9000
-      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+      STORAGE_ENDPOINT: http://minio:5000
+      STORAGE_ACCESS_KEY: test
+      STORAGE_SECRET_KEY: test
       STORAGE_BUCKET: ${STORAGE_BUCKET:-dispute-documents}
       STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
@@ -86,7 +81,7 @@ services:
       - "5173:80"
 
   prometheus:
-    image: prom/prometheus:latest
+    image: ghcr.io/prometheus/prometheus:latest
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -95,7 +90,7 @@ services:
       - api
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.1.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-grafana_admin}
     volumes:

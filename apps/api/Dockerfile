@@ -3,36 +3,39 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Pin pnpm to avoid pnpm@latest behavior changes
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
 # Copy workspace manifests
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/
-COPY packages/tsconfig-base/tsconfig.json ./packages/tsconfig-base/
+COPY packages/tsconfig-base/package.json ./packages/tsconfig-base/
+COPY packages/shared/package.json ./packages/shared/
 
-# Install dependencies
-RUN pnpm install --frozen-lockfile --filter api...
+# --node-linker=hoisted puts every package in node_modules directly (like npm)
+# so binaries like tsc land where Node.js expects them
+RUN pnpm install --frozen-lockfile --node-linker=hoisted
 
-# Copy source
+# Copy source after install (preserves install cache layer)
 COPY apps/api/ ./apps/api/
 COPY packages/ ./packages/
 
-# Compile TypeScript
-WORKDIR /app/apps/api
-RUN pnpm build
+# Build from workspace root
+RUN node_modules/.bin/tsc --project apps/api/tsconfig.json
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM node:20-alpine AS runtime
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/
+COPY packages/tsconfig-base/package.json ./packages/tsconfig-base/
+COPY packages/shared/package.json ./packages/shared/
 
-RUN pnpm install --frozen-lockfile --filter api --prod
+RUN pnpm install --frozen-lockfile --node-linker=hoisted --prod
 
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 

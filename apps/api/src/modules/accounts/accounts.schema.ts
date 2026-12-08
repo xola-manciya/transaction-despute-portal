@@ -8,7 +8,7 @@ export const accountResponseSchema = z.object({
   currency: z.string(),
   type: z.enum(['CHEQUE', 'SAVINGS', 'CREDIT']),
   status: z.string(),
-  createdAt: z.string().or(z.date()).transform((v) => (v instanceof Date ? v.toISOString() : v)),
+  createdAt: z.string(),
 });
 
 export const accountListResponseSchema = z.array(accountResponseSchema);
@@ -21,7 +21,7 @@ export const transactionSummarySchema = z.object({
   category: z.string(),
   type: z.enum(['DEBIT', 'CREDIT', 'TRANSFER']),
   reference: z.string(),
-  date: z.string().or(z.date()).transform((v) => (v instanceof Date ? v.toISOString() : v)),
+  date: z.string(),
   description: z.string().nullable(),
 });
 
