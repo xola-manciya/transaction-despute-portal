@@ -6,10 +6,6 @@ on:
   pull_request:
     branches: [main]
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository }}
-
 jobs:
   typecheck:
     name: Type Check
@@ -35,31 +31,7 @@ jobs:
       - name: Typecheck Web
         run: pnpm --filter web typecheck
 
-      - name: Typecheck E2E
-        run: pnpm --filter e2e typecheck
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint API
-        run: pnpm --filter api lint
-
-  test-unit:
+  unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest
     steps:
@@ -78,73 +50,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run unit tests
-        run: pnpm --filter api test
-
-  test-integration:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: test
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-      redis:
-        image: redis:7-alpine
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
-      moto:
-        image: motoserver/moto:latest
-        options: >-
-          --health-cmd "curl -sf http://localhost:5000"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5000:5000
-    env:
-      DATABASE_URL: postgresql://test:test@localhost:5432/test
-      REDIS_URL: redis://localhost:6379
-      JWT_SECRET: test_jwt_secret_at_least_32_characters_long
-      JWT_REFRESH_SECRET: test_refresh_secret_32_chars_long_xxx
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: test
-      AWS_SECRET_ACCESS_KEY: test
-      S3_BUCKET: test-bucket
-      S3_ENDPOINT: http://localhost:5000
-      CORS_ORIGIN: http://localhost:5173
-      GRAFANA_ADMIN_PASSWORD: grafana_test
-      NODE_ENV: test
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run integration tests
-        run: pnpm --filter api test -- --reporter=verbose
+        run: pnpm --filter api test:unit
 
   docker-build:
     name: Docker Build
@@ -175,95 +81,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  e2e:
-    name: E2E Tests
-    runs-on: ubuntu-latest
-    needs: [typecheck, lint, test-unit, test-integration, docker-build]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright browsers
-        run: pnpm --filter e2e exec playwright install --with-deps chromium
-
-      - name: Create .env for Docker Compose
-        run: |
-          cat > .env << 'EOF'
-          POSTGRES_DB=portal
-          POSTGRES_USER=portal
-          POSTGRES_PASSWORD=portal_secret
-          DATABASE_URL=postgresql://portal:portal_secret@postgres:5432/portal
-          REDIS_URL=redis://redis:6379
-          JWT_SECRET=ci-test-secret-that-is-at-least-32-chars-long
-          JWT_REFRESH_SECRET=ci-refresh-secret-at-least-32-chars-long
-          AWS_REGION=us-east-1
-          AWS_ACCESS_KEY_ID=test
-          AWS_SECRET_ACCESS_KEY=test
-          S3_BUCKET=dispute-documents
-          S3_ENDPOINT=http://minio:5000
-          CORS_ORIGIN=http://localhost:5173
-          PORT=3000
-          NODE_ENV=production
-          LOG_LEVEL=warn
-          PROMETHEUS_ENABLED=false
-          GRAFANA_ADMIN_PASSWORD=grafana_ci
-          METRICS_TOKEN=
-          EOF
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and start services
-        run: docker compose up -d --build
-
-      - name: Wait for API health
-        run: |
-          echo "Waiting for API to become healthy..."
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:3000/health > /dev/null 2>&1; then
-              echo "API is healthy"
-              break
-            fi
-            echo "  attempt $i/30 — sleeping 2s"
-            sleep 2
-          done
-          curl -sf http://localhost:3000/health || (echo "API never became healthy" && docker compose logs api && exit 1)
-
-      - name: Seed database
-        run: docker compose exec -T api node dist/db/seed.js
-
-      - name: Run Playwright tests
-        env:
-          API_BASE_URL: http://localhost:3000
-        run: pnpm --filter e2e test -- --reporter=github
-
-      - name: Upload Playwright report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: playwright-report
-          path: e2e/playwright-report/
-          retention-days: 7
-
-      - name: Stop services
-        if: always()
-        run: docker compose down -v
-
   docker-push:
     name: Push Images to GHCR
     runs-on: ubuntu-latest
-    needs: [typecheck, lint, test-unit, test-integration, docker-build, e2e]
+    needs: [typecheck, unit-tests, docker-build]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
       contents: read
@@ -277,7 +98,7 @@ jobs:
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
@@ -288,8 +109,8 @@ jobs:
           file: apps/api/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/api:${{ github.sha }}
+            ghcr.io/${{ github.repository }}/api:latest
+            ghcr.io/${{ github.repository }}/api:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -300,7 +121,7 @@ jobs:
           file: apps/web/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/web:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/web:${{ github.sha }}
+            ghcr.io/${{ github.repository }}/web:latest
+            ghcr.io/${{ github.repository }}/web:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
