@@ -14,10 +14,16 @@ export async function authenticate(
   try {
     // jwtVerify decodes the token from the Authorization: Bearer header.
     // We pass the raw JWT payload shape via the generic so we can read `sub`.
-    const payload = await request.jwtVerify<{ sub: string; email: string; role: Role }>();
+    const payload = await request.jwtVerify<{ sub: string; email: string; role: Role; type?: string }>();
+    // C-01: Reject MFA challenge tokens — they carry type:'mfa' and must not
+    // be accepted as full access tokens; they have no sub/role/email claims.
+    if ((payload as Record<string, unknown>)['type'] !== undefined) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Missing or invalid authorization token');
+    }
+    if (!payload.sub || !payload.email || !payload.role) {
+      throw new AppError(401, 'UNAUTHORIZED', 'Missing or invalid authorization token');
+    }
     // Transform the JWT claim `sub` → our app's `id` field and re-assign.
-    // request.user is typed as { id, email, role } by the FastifyJWT augmentation,
-    // so this assignment is TypeScript-compatible via cast.
     (request as unknown as { user: { id: string; email: string; role: Role } }).user = {
       id: payload.sub,
       email: payload.email,

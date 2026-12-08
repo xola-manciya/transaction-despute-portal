@@ -1,5 +1,6 @@
 # ── Stage 1: Builder ─────────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+# H-08: Node 20 reached EOL in April 2026 — use the current LTS (22)
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -24,7 +25,7 @@ COPY packages/ ./packages/
 RUN node_modules/.bin/tsc --project apps/api/tsconfig.json
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 WORKDIR /app
 
@@ -40,6 +41,15 @@ RUN pnpm install --frozen-lockfile --node-linker=hoisted --prod
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 
 WORKDIR /app/apps/api
+
+# M-13: Drop to the non-root node user so a container escape has no host privileges
+RUN chown -R node:node /app
+USER node
+
 EXPOSE 3000
+
+# M-13: Health check so ECS/orchestrators can detect a stuck process
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -qO- http://localhost:3000/health || exit 1
 
 CMD ["node", "dist/server.js"]

@@ -99,12 +99,18 @@ export class DocumentsService {
       throw new AppError(413, 'FILE_TOO_LARGE', 'File exceeds the maximum size of 10 MB');
     }
 
+    // L-07: Strip characters that have special meaning in paths or could
+    // cause rendering issues if the filename is ever surfaced in a UI or header.
+    const sanitizedFilename = (file.filename ?? 'unnamed')
+      .replace(/[^a-zA-Z0-9._\- ]/g, '_')
+      .slice(0, 255) || 'unnamed';
+
     // Insert record into the database
     const [doc] = await this.db
       .insert(disputeDocuments)
       .values({
         disputeId,
-        filename: file.filename,
+        filename: sanitizedFilename,
         storagePath: s3Key,
         mimeType: file.contentType,
         sizeBytes: byteCount,

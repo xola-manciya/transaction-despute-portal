@@ -45,6 +45,17 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // M-01: If the refresh call itself returns 401, the queue drains on success
+    // only — so it hangs forever. Break out immediately when the failing request
+    // IS the refresh endpoint.
+    if (config.url?.includes('/auth/refresh')) {
+      isRefreshing = false;
+      refreshQueue = [];
+      useAuthStore.getState().clearAuth();
+      window.location.href = '/login';
+      return Promise.reject(error);
+    }
+
     // If a refresh is already in flight, queue this request until it resolves
     if (isRefreshing) {
       return new Promise<void>((resolve) => {

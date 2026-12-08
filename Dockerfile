@@ -1,6 +1,7 @@
 # ── Stage 1: deps ─────────────────────────────────────────────────────────────
 # Install all workspace dependencies once; both build stages inherit from here.
-FROM node:20-alpine AS deps
+# H-08: Node 20 reached EOL in April 2026 — use the current LTS (22)
+FROM node:22-alpine AS deps
 
 WORKDIR /app
 
@@ -36,7 +37,7 @@ RUN pnpm build
 
 # ── Stage 4: api-prod ─────────────────────────────────────────────────────────
 # Minimal production API image: only compiled JS + production node_modules.
-FROM node:20-alpine AS api-prod
+FROM node:22-alpine AS api-prod
 
 WORKDIR /app
 
@@ -55,7 +56,13 @@ COPY --from=build-api /app/apps/api/dist ./apps/api/dist
 
 WORKDIR /app/apps/api
 
+RUN chown -R node:node /app
+USER node
+
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -qO- http://localhost:3000/health || exit 1
 
 CMD ["node", "dist/server.js"]
 

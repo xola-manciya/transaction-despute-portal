@@ -312,6 +312,11 @@ export class DisputesService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
+    // H-04: Agents may only act on disputes assigned to them (unless ADMIN)
+    if (actorRole === 'AGENT' && dispute.assignedTo !== null && dispute.assignedTo !== actorId) {
+      throw new AppError(403, 'FORBIDDEN', 'This dispute is assigned to another agent');
+    }
+
     assertValidTransition(
       dispute.status as Parameters<typeof assertValidTransition>[0],
       dto.status as Parameters<typeof assertValidTransition>[1],
@@ -331,14 +336,18 @@ export class DisputesService {
 
     // Update dispute + history + outbox notification atomically
     const updated = await this.db.transaction(async (tx) => {
+      // H-03: Include the expected current status in the WHERE clause so a
+      // concurrent update that already changed the status fails fast.
       const [result] = await tx
         .update(disputes)
         .set(setValues)
-        .where(eq(disputes.id, disputeId))
+        .where(and(eq(disputes.id, disputeId), eq(disputes.status, dispute.status)))
         .returning();
 
       if (!result) {
-        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
+        // H-03: null result means the status predicate failed — another request
+        // already modified this dispute.
+        throw new AppError(409, 'DISPUTE_STATE_CONFLICT', 'Dispute status was modified by a concurrent request — please retry');
       }
 
       await tx.insert(disputeHistory).values({
@@ -380,20 +389,26 @@ export class DisputesService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
+    // H-04: Agents may only act on disputes assigned to them
+    if (actorRole === 'AGENT' && dispute.assignedTo !== null && dispute.assignedTo !== actorId) {
+      throw new AppError(403, 'FORBIDDEN', 'This dispute is assigned to another agent');
+    }
+
     assertValidTransition(dispute.status as 'UNDER_REVIEW', 'MORE_INFO_REQUESTED', actorRole);
 
     const updated = await this.db.transaction(async (tx) => {
+      // H-03: Predicate on expected status to guard against concurrent updates
       const [result] = await tx
         .update(disputes)
         .set({
           status: 'MORE_INFO_REQUESTED',
           agentNote: dto.message,
         })
-        .where(eq(disputes.id, disputeId))
+        .where(and(eq(disputes.id, disputeId), eq(disputes.status, 'UNDER_REVIEW')))
         .returning();
 
       if (!result) {
-        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update dispute');
+        throw new AppError(409, 'DISPUTE_STATE_CONFLICT', 'Dispute status was modified by a concurrent request — please retry');
       }
 
       await tx.insert(disputeHistory).values({
@@ -436,17 +451,18 @@ export class DisputesService {
     assertValidTransition(dispute.status as 'PENDING', 'UNDER_REVIEW', agentRole);
 
     const updated = await this.db.transaction(async (tx) => {
+      // H-03: Predicate on PENDING so two simultaneous assign requests don't both succeed
       const [result] = await tx
         .update(disputes)
         .set({
           status: 'UNDER_REVIEW',
           assignedTo: agentId,
         })
-        .where(eq(disputes.id, disputeId))
+        .where(and(eq(disputes.id, disputeId), eq(disputes.status, 'PENDING')))
         .returning();
 
       if (!result) {
-        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to assign dispute');
+        throw new AppError(409, 'DISPUTE_STATE_CONFLICT', 'Dispute was already assigned or its status changed — please retry');
       }
 
       await tx.insert(disputeHistory).values({
@@ -455,6 +471,52 @@ export class DisputesService {
         fromStatus: 'PENDING',
         toStatus: 'UNDER_REVIEW',
         note: 'Assigned by agent',
+      });
+
+      return result;
+    });
+
+    return toDisputeResponse(updated);
+  }
+
+  // H-05: Explicit cancel so customers can withdraw a stalled dispute instead
+  // of having it sit open in the agent queue indefinitely.
+  async cancel(userId: string, disputeId: string): Promise<DisputeResponse> {
+    const [dispute] = await this.db
+      .select()
+      .from(disputes)
+      .where(and(eq(disputes.id, disputeId), eq(disputes.userId, userId)))
+      .limit(1);
+
+    if (!dispute) {
+      throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
+    }
+
+    if (!['PENDING', 'MORE_INFO_REQUESTED'].includes(dispute.status)) {
+      throw new AppError(
+        422,
+        'INVALID_TRANSITION',
+        'Only PENDING or MORE_INFO_REQUESTED disputes can be cancelled',
+      );
+    }
+
+    const updated = await this.db.transaction(async (tx) => {
+      const [result] = await tx
+        .update(disputes)
+        .set({ status: 'CANCELLED' })
+        .where(and(eq(disputes.id, disputeId), eq(disputes.status, dispute.status)))
+        .returning();
+
+      if (!result) {
+        throw new AppError(409, 'DISPUTE_STATE_CONFLICT', 'Dispute status changed — please retry');
+      }
+
+      await tx.insert(disputeHistory).values({
+        disputeId,
+        actorId: userId,
+        fromStatus: dispute.status,
+        toStatus: 'CANCELLED',
+        note: 'Cancelled by customer',
       });
 
       return result;

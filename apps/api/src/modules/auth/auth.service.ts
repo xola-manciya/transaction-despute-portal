@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { randomBytes, createHmac, randomUUID } from 'node:crypto';
+import { randomBytes, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
@@ -27,10 +27,14 @@ export function verifyMfaToken(token: string): { userId: string; jti: string } {
   const parts = token.split('.');
   if (parts.length !== 3) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
   const [header, payload, sig] = parts as [string, string, string];
-  const expected = createHmac('sha256', config.JWT_SECRET)
-    .update(`${header}.${payload}`)
-    .digest('base64url');
-  if (sig !== expected) throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
+  const expectedBuf = Buffer.from(
+    createHmac('sha256', config.JWT_SECRET).update(`${header}.${payload}`).digest('base64url'),
+  );
+  const actualBuf = Buffer.from(sig);
+  // M-04: Use constant-time comparison to prevent timing-based signature forgery
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    throw new AppError(401, 'INVALID_MFA_TOKEN', 'Invalid MFA token');
+  }
   const data = JSON.parse(Buffer.from(payload, 'base64url').toString()) as {
     userId: string;
     type: string;
@@ -83,10 +87,12 @@ export class AuthService {
       .limit(1);
 
     if (existing.length > 0) {
+      // M-03: Don't echo the email address in the error — that leaks which
+      // addresses are registered and aids credential-stuffing attacks.
       throw new AppError(
         409,
         'EMAIL_ALREADY_EXISTS',
-        `An account with email ${body.email} already exists`,
+        'An account with this email address already exists',
       );
     }
 
@@ -136,6 +142,9 @@ export class AuthService {
       .limit(1);
 
     if (!user) {
+      // M-03: Run a dummy compare to equalise response time whether or not the
+      // user exists, preventing timing-based user enumeration.
+      await bcrypt.compare(body.password, '$2b$12$invalidhashXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX');
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
@@ -210,10 +219,10 @@ export class AuthService {
     name: string;
     role: Role;
   }): Promise<TokenPair> {
-    // Sign a short-lived JWT access token
+    // Sign a short-lived JWT access token using the configured expiry (M-10)
     const accessToken = this.sign(
       { sub: user.id, email: user.email, role: user.role },
-      { expiresIn: '15m' },
+      { expiresIn: config.JWT_ACCESS_EXPIRY },
     );
 
     // Generate a cryptographically random opaque refresh token

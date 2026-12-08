@@ -12,7 +12,10 @@ declare module 'fastify' {
 }
 
 const drizzlePlugin: FastifyPluginAsync = async (fastify) => {
-  const queryClient = postgres(config.DATABASE_URL);
+  // H-10: PgBouncer runs in transaction pool mode, which does not support
+  // named prepared statements. Disabling them here prevents intermittent
+  // "prepared statement does not exist" errors under concurrency.
+  const queryClient = postgres(config.DATABASE_URL, { prepare: false });
   const db = drizzle(queryClient, { schema });
   fastify.decorate('db', db);
 

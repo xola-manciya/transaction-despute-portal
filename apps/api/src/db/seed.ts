@@ -76,6 +76,13 @@ const MERCHANT_TEMPLATES: MerchantTemplate[] = [
 ];
 
 async function seed(): Promise<void> {
+  // H-11: Demo credentials with a known password must never reach a shared or
+  // production database. Abort early so the script cannot be run accidentally.
+  if (process.env['NODE_ENV'] === 'production') {
+    logger.error('Refusing to seed in production. Set NODE_ENV to development or test.');
+    process.exit(1);
+  }
+
   logger.info('Starting database seed...');
 
   // ── Idempotency guard ─────────────────────────────────────────────────────

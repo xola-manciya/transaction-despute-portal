@@ -66,17 +66,9 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
 
       res.write(`data: ${JSON.stringify({ type: 'connected', unreadCount })}\n\n`);
 
-      // Dedicated Redis subscriber (subscribing blocks a connection for pub/sub only)
+      // H-07: Dedicated Redis subscriber per SSE connection. Register cleanup
+      // BEFORE the first await that could fail so the connection is always freed.
       const subscriber = fastify.redis.duplicate();
-      await subscriber.subscribe(`notifications:${userId}`);
-
-      subscriber.on('message', (_channel: string, message: string) => {
-        try {
-          res.write(`data: ${message}\n\n`);
-        } catch {
-          // Client already disconnected; cleanup handled by 'close' below
-        }
-      });
 
       // Keepalive ping every 30 seconds to prevent proxy timeouts
       const pingInterval = setInterval(() => {
@@ -87,7 +79,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         }
       }, 30_000);
 
-      // Cleanup when the client disconnects
+      // Register cleanup immediately after subscriber creation — before any await
       res.on('close', async () => {
         clearInterval(pingInterval);
         try {
@@ -95,6 +87,16 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
           await subscriber.quit();
         } catch {
           // ignore errors during cleanup
+        }
+      });
+
+      await subscriber.subscribe(`notifications:${userId}`);
+
+      subscriber.on('message', (_channel: string, message: string) => {
+        try {
+          res.write(`data: ${message}\n\n`);
+        } catch {
+          // Client already disconnected; cleanup handled by 'close' above
         }
       });
     },

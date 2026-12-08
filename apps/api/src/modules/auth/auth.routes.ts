@@ -14,6 +14,7 @@ import {
   mfaStatusResponseSchema,
   mfaSetupResponseSchema,
 } from './auth.schema.js';
+import { config } from '../../shared/config.js';
 
 /** Cookie settings for the refresh token. */
 const REFRESH_COOKIE_NAME = 'refreshToken';
@@ -52,7 +53,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,
-          secure: process.env['NODE_ENV'] === 'production',
+          secure: config.NODE_ENV === 'production',
         })
         .status(201)
         .send({ accessToken: result.accessToken, user: result.user });
@@ -87,7 +88,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,
-          secure: process.env['NODE_ENV'] === 'production',
+          secure: config.NODE_ENV === 'production',
         })
         .send({ accessToken: result.accessToken, user: result.user });
     },
@@ -115,7 +116,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,
-          secure: process.env['NODE_ENV'] === 'production',
+          secure: config.NODE_ENV === 'production',
         })
         .send({ accessToken: result.accessToken, user: result.user });
     },
@@ -175,7 +176,7 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,
-          secure: process.env['NODE_ENV'] === 'production',
+          secure: config.NODE_ENV === 'production',
         })
         .send({ accessToken: result.accessToken, user: result.user });
     },
@@ -196,6 +197,12 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       },
     },
     async (request) => {
+      // H-01: Prevent silently rotating the TOTP secret on an already-enabled
+      // account; an attacker with a short-lived token would gain persistent access.
+      const alreadyEnabled = await mfaService.getMfaStatus(request.user.id);
+      if (alreadyEnabled) {
+        throw new AppError(409, 'MFA_ALREADY_ENABLED', 'MFA is already enabled. Disable it first to reconfigure.');
+      }
       await mfaService.generateSecret(request.user.id);
       const qrCode = await mfaService.getQrCode(request.user.id, request.user.email);
       return { qrCode };

@@ -62,7 +62,8 @@ export class TransactionsService {
     }
 
     if (merchant) {
-      conditions.push(ilike(transactions.merchant, `%${merchant}%`));
+      const escapedMerchant = merchant.replace(/[\\%_]/g, '\\$&');
+      conditions.push(ilike(transactions.merchant, `%${escapedMerchant}%`));
     }
 
     if (amountMin !== undefined) {
@@ -75,10 +76,13 @@ export class TransactionsService {
     }
 
     if (search) {
+      // L-05: Escape LIKE metacharacters so a search for "50%" or "a_b" is
+      // treated as a literal string, not a wildcard pattern.
+      const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
       conditions.push(
         or(
-          ilike(transactions.merchant, `%${search}%`),
-          ilike(transactions.description, `%${search}%`),
+          ilike(transactions.merchant, `%${escapedSearch}%`),
+          ilike(transactions.description, `%${escapedSearch}%`),
         )!,
       );
     }

@@ -4,7 +4,10 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
   JWT_SECRET: z.string().min(32),
-  JWT_REFRESH_SECRET: z.string().min(32),
+  // M-10: Refresh tokens are opaque random strings stored in Redis — they are
+  // not JWTs and are never signed with this key. Keeping it optional avoids
+  // misleading operators into thinking rotation of this value does anything.
+  JWT_REFRESH_SECRET: z.string().min(32).optional(),
   JWT_ACCESS_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
   // AWS S3 — leave S3_ENDPOINT unset in production; set it to point at moto for local dev

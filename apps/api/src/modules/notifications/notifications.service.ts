@@ -59,11 +59,13 @@ export class NotificationsService {
   }
 
   async list(userId: string): Promise<NotificationListResponse> {
+    // M-07: Cap the query so long-lived accounts cannot return unbounded rows
     const rows = await this.db
       .select()
       .from(notifications)
       .where(eq(notifications.userId, userId))
-      .orderBy(desc(notifications.createdAt));
+      .orderBy(desc(notifications.createdAt))
+      .limit(100);
 
     const unreadCount = rows.filter((r) => !r.read).length;
 

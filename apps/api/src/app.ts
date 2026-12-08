@@ -30,10 +30,20 @@ import { routes as notificationsRoutes } from './modules/notifications/notificat
 import { OutboxRelay } from './workers/outbox-relay.js';
 
 export async function buildApp() {
+  // C-02: Prevent an unhandled rejection from the outbox relay (or any other
+  // background work) from crashing the API process under Node's default
+  // --unhandled-rejections=throw policy (Node ≥ 15).
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled rejection (non-fatal):', reason);
+  });
+
   const fastify = Fastify({
     logger: {
       level: config.LOG_LEVEL,
     },
+    // H-06: Trust the ALB/nginx hop so rate-limit and X-Forwarded-For use the
+    // real client IP rather than the proxy's address.
+    trustProxy: true,
     requestIdHeader: 'x-request-id',
     genReqId: (req) => {
       const h = req.headers['x-request-id'];

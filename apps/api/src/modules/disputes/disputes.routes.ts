@@ -32,12 +32,13 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
     async (request, reply) => {
       const idempotencyKey = request.headers['x-idempotency-key'] as string | undefined;
       if (idempotencyKey) {
-        const cached = await checkIdempotency<z.infer<typeof DisputeResponseSchema>>(fastify.redis, idempotencyKey);
+        // H-02: scope by userId so keys cannot collide across customers
+        const cached = await checkIdempotency<z.infer<typeof DisputeResponseSchema>>(fastify.redis, request.user.id, idempotencyKey);
         if (cached.cached) return reply.status(201).send(cached.data);
       }
       const dispute = await disputesService.create(request.user.id, request.body);
       if (idempotencyKey) {
-        await storeIdempotency(fastify.redis, idempotencyKey, dispute);
+        await storeIdempotency(fastify.redis, request.user.id, idempotencyKey, dispute);
       }
       return reply.status(201).send(dispute);
     },
@@ -146,6 +147,26 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         request.user.role,
         request.params.id,
       );
+    },
+  );
+
+  // ── DELETE /api/disputes/:id — customer cancel ─────────────────────────────
+  // H-05: Provide an explicit cancel endpoint so customers can withdraw a
+  // PENDING or MORE_INFO_REQUESTED dispute without it stalling the queue.
+  fastify.delete(
+    '/:id',
+    {
+      preHandler: [authenticate, requireRole('CUSTOMER')],
+      schema: {
+        params: z.object({ id: z.string().uuid() }),
+        response: { 200: DisputeResponseSchema },
+        tags: ['Disputes'],
+        summary: 'Cancel a dispute (CUSTOMER — PENDING or MORE_INFO_REQUESTED only)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request) => {
+      return disputesService.cancel(request.user.id, request.params.id);
     },
   );
 };

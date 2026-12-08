@@ -1,4 +1,4 @@
-import { isNull, asc, eq } from 'drizzle-orm';
+import { isNull, asc, eq, lt, and, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.js';
 import type { Redis } from 'ioredis';
 import { outboxEvents } from '../db/schema.js';
@@ -73,41 +73,48 @@ export class OutboxRelay {
     if (this.running) return;
     this.running = true;
     try {
-      const rows = await this.db
-        .select()
-        .from(outboxEvents)
-        .where(isNull(outboxEvents.processedAt))
-        .orderBy(asc(outboxEvents.createdAt))
-        .limit(BATCH_SIZE);
+      // C-03: Filter exhausted rows in SQL and use SKIP LOCKED so multiple
+      // replicas never process the same row simultaneously.
+      await this.db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(outboxEvents)
+          .where(and(isNull(outboxEvents.processedAt), lt(outboxEvents.attempts, sql<number>`${MAX_ATTEMPTS}`)))
+          .orderBy(asc(outboxEvents.createdAt))
+          .limit(BATCH_SIZE)
+          .for('update', { skipLocked: true });
 
-      for (const row of rows) {
-        if (row.attempts >= MAX_ATTEMPTS) continue;
+        for (const row of rows) {
+          try {
+            const { userId, notification } = row.payload as {
+              userId: string;
+              notification: Record<string, unknown>;
+            };
 
-        try {
-          const { userId, notification } = row.payload as {
-            userId: string;
-            notification: Record<string, unknown>;
-          };
+            await this.breaker.fire(() =>
+              this.redis.publish(
+                `notifications:${userId}`,
+                JSON.stringify(notification),
+              ),
+            );
 
-          await this.breaker.fire(() =>
-            this.redis.publish(
-              `notifications:${userId}`,
-              JSON.stringify(notification),
-            ),
-          );
-
-          await this.db
-            .update(outboxEvents)
-            .set({ processedAt: new Date() })
-            .where(eq(outboxEvents.id, row.id));
-        } catch (err) {
-          this.log.error(err, `outbox relay: failed to process event ${row.id}`);
-          await this.db
-            .update(outboxEvents)
-            .set({ attempts: row.attempts + 1, failedAt: new Date() })
-            .where(eq(outboxEvents.id, row.id));
+            await tx
+              .update(outboxEvents)
+              .set({ processedAt: new Date() })
+              .where(eq(outboxEvents.id, row.id));
+          } catch (err) {
+            this.log.error(err, `outbox relay: failed to process event ${row.id}`);
+            await tx
+              .update(outboxEvents)
+              .set({ attempts: row.attempts + 1, failedAt: new Date() })
+              .where(eq(outboxEvents.id, row.id));
+          }
         }
-      }
+      });
+    } catch (err) {
+      // C-02: Catch DB errors so the setInterval callback never produces an
+      // unhandled rejection that would crash the Node process.
+      this.log.error(err, 'outbox relay: flush error');
     } finally {
       this.running = false;
     }

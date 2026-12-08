@@ -12,8 +12,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # H-12: Bind to localhost only — data stores must not be reachable from the network
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   pgbouncer:
     image: bitnami/pgbouncer:latest
@@ -31,19 +32,21 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "6432:6432"
+      - "127.0.0.1:6432:6432"
 
   redis:
     image: redis:7-alpine
+    # H-12: Require a password so Redis is not open to anyone on the host network
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_dev_secret}
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_dev_secret}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   minio:
     image: motoserver/moto:latest
@@ -55,7 +58,7 @@ services:
       timeout: 5s
       retries: 5
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
 
   api:
     build:
@@ -63,7 +66,7 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-portal}:${POSTGRES_PASSWORD:-portal_secret}@pgbouncer:6432/${POSTGRES_DB:-portal}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_dev_secret}@redis:6379
       JWT_SECRET: ${JWT_SECRET:-change_me_in_production_at_least_32_chars}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_at_least_32_chars_xx}
       JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
