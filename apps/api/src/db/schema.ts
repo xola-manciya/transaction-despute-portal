@@ -55,6 +55,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   name: varchar('name', { length: 255 }).notNull(),
   role: roleEnum('role').notNull().default('CUSTOMER'),
+  mfaEnabled: boolean('mfa_enabled').notNull().default(false),
+  mfaSecret: varchar('mfa_secret', { length: 64 }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
 });

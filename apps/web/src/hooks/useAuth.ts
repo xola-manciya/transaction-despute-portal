@@ -18,10 +18,35 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  mfaToken: string;
+}
+
+export type LoginResult = LoginResponse | MfaChallengeResponse;
+
+export function isMfaChallenge(r: LoginResult): r is MfaChallengeResponse {
+  return 'mfaRequired' in r && r.mfaRequired === true;
+}
+
+export interface MfaVerifyInput {
+  mfaToken: string;
+  code: string;
+}
+
 export function useLogin() {
   return useMutation({
-    mutationFn: async (input: LoginInput): Promise<LoginResponse> => {
-      const { data } = await apiClient.post<LoginResponse>('/api/auth/login', input);
+    mutationFn: async (input: LoginInput): Promise<LoginResult> => {
+      const { data } = await apiClient.post<LoginResult>('/api/auth/login', input);
+      return data;
+    },
+  });
+}
+
+export function useMfaVerify() {
+  return useMutation({
+    mutationFn: async (input: MfaVerifyInput): Promise<LoginResponse> => {
+      const { data } = await apiClient.post<LoginResponse>('/api/auth/mfa/verify', input);
       return data;
     },
   });
@@ -40,6 +65,33 @@ export function useLogout() {
   return useMutation({
     mutationFn: async (): Promise<void> => {
       await apiClient.post('/api/auth/logout');
+    },
+  });
+}
+
+export function useMfaSetup() {
+  return useMutation({
+    mutationFn: async (): Promise<{ qrCode: string }> => {
+      const { data } = await apiClient.post<{ qrCode: string }>('/api/auth/mfa/setup', {});
+      return data;
+    },
+  });
+}
+
+export function useMfaActivate() {
+  return useMutation({
+    mutationFn: async (code: string): Promise<{ mfaEnabled: boolean }> => {
+      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/auth/mfa/activate', { code });
+      return data;
+    },
+  });
+}
+
+export function useMfaDisable() {
+  return useMutation({
+    mutationFn: async (code: string): Promise<{ mfaEnabled: boolean }> => {
+      const { data } = await apiClient.post<{ mfaEnabled: boolean }>('/api/auth/mfa/disable', { code });
+      return data;
     },
   });
 }

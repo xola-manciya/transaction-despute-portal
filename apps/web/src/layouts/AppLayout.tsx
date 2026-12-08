@@ -74,6 +74,7 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/transactions', label: 'Transactions' },
   { to: '/disputes', label: 'Disputes' },
+  { to: '/settings/mfa', label: 'Security' },
 ];
 
 export function AppLayout() {
