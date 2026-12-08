@@ -46,7 +46,7 @@ export function AgentLayout() {
             {/* Branding */}
             <div className="flex items-center gap-6">
               <Link to="/agent/queue" className="text-sm font-bold text-white tracking-wide">
-                Nisa Finance — Agent Portal
+                Dispute Portal — Agent
               </Link>
               <div className="hidden sm:flex items-center gap-1">
                 <NavLink to="/agent/queue" className={navLinkClass}>

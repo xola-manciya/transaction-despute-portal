@@ -100,7 +100,7 @@ export function AppLayout() {
             {/* Logo */}
             <Link to="/dashboard" className="flex items-center gap-2">
               <span className="text-lg font-bold text-indigo-700 tracking-tight">
-                Nisa Finance
+                Dispute Portal
               </span>
             </Link>
 

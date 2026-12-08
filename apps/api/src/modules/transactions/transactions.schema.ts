@@ -11,10 +11,7 @@ export const TransactionResponseSchema = z.object({
   category: z.string(),
   type: z.enum(['DEBIT', 'CREDIT', 'TRANSFER']),
   reference: z.string(),
-  date: z
-    .string()
-    .or(z.date())
-    .transform((v) => (v instanceof Date ? v.toISOString() : v)),
+  date: z.string(),
   description: z.string().nullable(),
   hasActiveDispute: z.boolean(),
 });
@@ -54,10 +51,7 @@ export const DisputeSummarySchema = z.object({
     'REJECTED',
     'CANCELLED',
   ]),
-  createdAt: z
-    .string()
-    .or(z.date())
-    .transform((v) => (v instanceof Date ? v.toISOString() : v)),
+  createdAt: z.string(),
 });
 
 export const TransactionDetailResponseSchema = TransactionResponseSchema.extend({
