@@ -9,6 +9,10 @@ const MAX_ATTEMPTS = 5;
 
 type CbState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
+class CircuitOpenError extends Error {
+  constructor() { super('circuit open'); }
+}
+
 class CircuitBreaker {
   private state: CbState = 'CLOSED';
   private failures = 0;
@@ -22,7 +26,7 @@ class CircuitBreaker {
   async fire<T>(fn: () => Promise<T>): Promise<T> {
     if (this.state === 'OPEN') {
       if (Date.now() - this.openAt < this.resetMs) {
-        throw new Error('circuit open — redis publish skipped');
+        throw new CircuitOpenError();
       }
       this.state = 'HALF_OPEN';
     }
@@ -39,6 +43,10 @@ class CircuitBreaker {
       }
       throw err;
     }
+  }
+
+  isOpen(): boolean {
+    return this.state === 'OPEN' && Date.now() - this.openAt < this.resetMs;
   }
 }
 
@@ -106,7 +114,7 @@ export class OutboxRelay {
             // C-03: Circuit-open throws are intentional skips, not real failures —
             // don't penalise the row's attempts counter or we'll exhaust retries
             // while Redis is merely temporarily unreachable.
-            if (err instanceof Error && err.message.includes('circuit open')) {
+            if (err instanceof CircuitOpenError) {
               return;
             }
             this.log.error(err, `outbox relay: failed to process event ${row.id}`);

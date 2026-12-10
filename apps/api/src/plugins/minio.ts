@@ -6,6 +6,7 @@ import {
   CreateBucketCommand,
   HeadBucketCommand,
 } from '@aws-sdk/client-s3';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { config } from '../shared/config.js';
 
 declare module 'fastify' {
@@ -21,6 +22,10 @@ const s3Plugin: FastifyPluginAsync = async (fastify) => {
       accessKeyId: config.AWS_ACCESS_KEY_ID,
       secretAccessKey: config.AWS_SECRET_ACCESS_KEY,
     },
+    requestHandler: new NodeHttpHandler({
+      connectionTimeout: 10_000,  // 10s to establish connection
+      requestTimeout: 30_000,     // 30s for the full request (upload/download)
+    }),
   };
 
   // S3_ENDPOINT is set for local dev (moto/localstack); unset for real AWS S3

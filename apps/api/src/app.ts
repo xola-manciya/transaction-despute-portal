@@ -30,13 +30,6 @@ import { routes as notificationsRoutes } from './modules/notifications/notificat
 import { OutboxRelay } from './workers/outbox-relay.js';
 
 export async function buildApp() {
-  // N-04: Exit on unhandled rejection so the process restarter (ECS, PM2, Docker)
-  // can spin up a clean replica rather than leaving a corrupted-state process alive.
-  process.on('unhandledRejection', (reason) => {
-    console.error('Unhandled rejection — exiting:', reason);
-    process.exit(1);
-  });
-
   const fastify = Fastify({
     logger: {
       level: config.LOG_LEVEL,

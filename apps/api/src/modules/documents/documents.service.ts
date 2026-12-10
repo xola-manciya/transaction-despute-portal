@@ -100,7 +100,7 @@ export class DocumentsService {
       file.body.once('end', () => resolve(Buffer.alloc(0)));
     });
 
-    if (firstChunk.length > 0 && !checkMagicBytes(file.contentType, firstChunk)) {
+    if (!checkMagicBytes(file.contentType, firstChunk)) {
       file.body.resume(); // drain to prevent multipart hanging
       throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'File content does not match the declared content type');
     }
@@ -182,38 +182,64 @@ export class DocumentsService {
       .replace(/[^a-zA-Z0-9._\- ]/g, '_')
       .slice(0, 255) || 'unnamed';
 
-    // Insert record into the database
-    const [doc] = await this.db
-      .insert(disputeDocuments)
-      .values({
-        disputeId,
-        filename: sanitizedFilename,
-        storagePath: s3Key,
-        mimeType: file.contentType,
-        sizeBytes: byteCount,
-        uploadedBy: userId,
-      })
-      .returning();
+    // Insert DB record inside a transaction that re-checks the document cap atomically,
+    // preventing a TOCTOU race where two concurrent uploads both pass the pre-upload check.
+    // On any DB failure, clean up the already-uploaded S3 object.
+    let doc: typeof disputeDocuments.$inferSelect;
+    try {
+      doc = await this.db.transaction(async (tx) => {
+        const [recount] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(disputeDocuments)
+          .where(eq(disputeDocuments.disputeId, disputeId))
+          .for('update');
 
-    if (!doc) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to save document record');
-    }
+        if ((recount?.count ?? 0) >= MAX_DOCS_PER_DISPUTE) {
+          throw new AppError(422, 'DOCUMENT_LIMIT_REACHED', `A dispute may have at most ${MAX_DOCS_PER_DISPUTE} documents`);
+        }
 
-    // H-05: Trigger uploadDocuments transition — once the customer has uploaded
-    // all requested documents the dispute returns to UNDER_REVIEW automatically.
-    const newCount = (countResult?.count ?? 0) + 1;
-    if (role === 'CUSTOMER' && dispute.status === 'MORE_INFO_REQUESTED' && newCount >= MAX_DOCS_PER_DISPUTE) {
-      await this.db
-        .update(disputes)
-        .set({ status: 'UNDER_REVIEW', updatedAt: new Date() })
-        .where(and(eq(disputes.id, disputeId), eq(disputes.status, 'MORE_INFO_REQUESTED')));
-      await this.db.insert(disputeHistory).values({
-        disputeId,
-        actorId: userId,
-        fromStatus: 'MORE_INFO_REQUESTED',
-        toStatus: 'UNDER_REVIEW',
-        note: 'All requested documents uploaded — dispute returned to review',
+        const [inserted] = await tx
+          .insert(disputeDocuments)
+          .values({
+            disputeId,
+            filename: sanitizedFilename,
+            storagePath: s3Key,
+            mimeType: file.contentType,
+            sizeBytes: byteCount,
+            uploadedBy: userId,
+          })
+          .returning();
+
+        if (!inserted) {
+          throw new AppError(500, 'INTERNAL_ERROR', 'Failed to save document record');
+        }
+
+        // H-05: Trigger uploadDocuments transition inside the same transaction so the
+        // history entry and status change are atomic. The WHERE clause on current status
+        // acts as a guard equivalent to assertValidTransition().
+        const newCount = (recount?.count ?? 0) + 1;
+        if (role === 'CUSTOMER' && dispute.status === 'MORE_INFO_REQUESTED' && newCount >= MAX_DOCS_PER_DISPUTE) {
+          await tx
+            .update(disputes)
+            .set({ status: 'UNDER_REVIEW', updatedAt: new Date() })
+            .where(and(eq(disputes.id, disputeId), eq(disputes.status, 'MORE_INFO_REQUESTED')));
+          await tx.insert(disputeHistory).values({
+            disputeId,
+            actorId: userId,
+            fromStatus: 'MORE_INFO_REQUESTED',
+            toStatus: 'UNDER_REVIEW',
+            note: 'All requested documents uploaded — dispute returned to review',
+          });
+        }
+
+        return inserted;
       });
+    } catch (err) {
+      // Clean up the S3 object so it does not become orphaned
+      await this.s3
+        .send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: s3Key }))
+        .catch(() => {});
+      throw err;
     }
 
     const url = await this.getPresignedUrl(s3Key);
@@ -286,14 +312,14 @@ export class DocumentsService {
       throw new AppError(404, 'DOCUMENT_NOT_FOUND', 'Document not found');
     }
 
-    // Delete from S3
-    await this.s3.send(
-      new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: doc.storagePath }),
-    );
-
-    // Delete from DB
+    // Delete the DB record first so the document cannot be fetched after S3 is gone.
+    // The S3 delete is best-effort — an orphaned object is a storage cost, not a data leak.
     await this.db
       .delete(disputeDocuments)
       .where(eq(disputeDocuments.id, documentId));
+
+    await this.s3
+      .send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: doc.storagePath }))
+      .catch(() => {});
   }
 }

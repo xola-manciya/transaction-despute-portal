@@ -1,6 +1,15 @@
 import { buildApp } from './app.js';
 import { config } from './shared/config.js';
 
+// N-04: Exit on unhandled rejection so the process restarter (ECS, PM2, Docker)
+// can spin up a clean replica rather than leaving a corrupted-state process alive.
+// Registered once here (not inside buildApp) so test suites that call buildApp
+// multiple times do not accumulate duplicate listeners.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection — exiting:', reason);
+  process.exit(1);
+});
+
 const start = async () => {
   const app = await buildApp();
 

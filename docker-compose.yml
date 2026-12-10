@@ -17,7 +17,7 @@ services:
       - "127.0.0.1:5432:5432"
 
   pgbouncer:
-    image: bitnami/pgbouncer:latest
+    image: bitnami/pgbouncer:1.23.1
     environment:
       POSTGRESQL_HOST: postgres
       POSTGRESQL_PORT: 5432
@@ -31,6 +31,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U ${POSTGRES_USER:-portal} -d ${POSTGRES_DB:-portal}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     ports:
       - "127.0.0.1:6432:6432"
 
@@ -49,7 +54,7 @@ services:
       - "127.0.0.1:6379:6379"
 
   minio:
-    image: motoserver/moto:latest
+    image: motoserver/moto:5.0.17
     volumes:
       - minio_data:/tmp/moto
     healthcheck:
@@ -137,10 +142,10 @@ services:
     depends_on:
       - api
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:5173:8080"
 
   prometheus:
-    image: ghcr.io/prometheus/prometheus:latest
+    image: ghcr.io/prometheus/prometheus:v2.53.4
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     # V-041: Bind to localhost only — monitoring UIs must not be publicly reachable

@@ -108,6 +108,9 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
   fastify.post(
     '/refresh',
     {
+      config: {
+        rateLimit: { max: 10, timeWindow: '1 minute' },
+      },
       schema: {
         body: refreshBodySchema,
         response: {

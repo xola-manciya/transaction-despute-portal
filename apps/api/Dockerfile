@@ -48,8 +48,10 @@ USER node
 
 EXPOSE 3000
 
-# M-13: Health check so ECS/orchestrators can detect a stuck process
+# Poll /livez (always-200 liveness probe) rather than /readyz (readiness probe that
+# checks DB/Redis). Docker restart policy should restart on liveness failure, not on
+# a temporary dep outage, so a readiness failure here would cause needless restarts.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO- http://localhost:3000/health || exit 1
+  CMD wget -qO- http://localhost:3000/livez || exit 1
 
 CMD ["node", "dist/server.js"]

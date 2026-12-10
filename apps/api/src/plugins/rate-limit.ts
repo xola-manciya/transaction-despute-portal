@@ -7,6 +7,9 @@ const rateLimitPlugin: FastifyPluginAsync = async (fastify) => {
     max: 100,
     timeWindow: '1 minute',
     redis: fastify.redis,
+    // Allow requests through when Redis is unavailable rather than
+    // incorrectly blocking all traffic during a Redis outage.
+    skipOnError: true,
   });
 };
 

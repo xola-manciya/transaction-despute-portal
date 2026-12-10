@@ -27,11 +27,15 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         try { res.write(`data: ${message}\n\n`); } catch { /* client already disconnected */ }
       }
     });
-    // V-026: Reconnect the subscriber if it drops — prevents silent message loss
+    // V-026: Reconnect the subscriber if it drops — prevents silent message loss.
+    // Quit the dead connection before nulling it so the abandoned ioredis instance
+    // does not auto-reconnect with its pmessage listener still attached, which
+    // would cause duplicate message delivery after each flap.
     sharedSub.on('error', (err) => {
       fastify.log.error({ err }, 'SSE shared subscriber error — reconnecting');
+      const dead = sharedSub;
       sharedSub = null;
-      // Re-subscribe lazily on the next SSE connection or message delivery attempt
+      dead?.quit().catch(() => {});
     });
     await sharedSub.psubscribe('notifications:*');
   }
@@ -95,11 +99,14 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       // One-time use — delete immediately after validation
       await fastify.redis.del(`sse:ticket:${ticket}`);
 
-      // H-07: Cap connections per user before allocating any resources
-      const existing = sseFanout.get(userId);
-      if (existing && existing.size >= MAX_SSE_CONNS_PER_USER) {
+      // H-07: Cap connections per user. Check and register into the fanout map
+      // atomically (before any await) to prevent concurrent requests from both
+      // passing the size check and exceeding MAX_SSE_CONNS_PER_USER.
+      const existingConns = sseFanout.get(userId) ?? new Set<ServerResponse>();
+      if (existingConns.size >= MAX_SSE_CONNS_PER_USER) {
         return reply.code(429).send({ error: 'Too many concurrent SSE connections for this user' });
       }
+      sseFanout.set(userId, existingConns);
 
       // Take full control of the response lifecycle
       reply.hijack();
@@ -115,12 +122,11 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         'Access-Control-Allow-Credentials': 'true',
       });
 
+      // Register before the first await so no other concurrent request can slip in
+      existingConns.add(res);
+
       const unreadCount = await notificationsService.getUnreadCount(userId);
       res.write(`data: ${JSON.stringify({ type: 'connected', unreadCount })}\n\n`);
-
-      // Register this connection in the fan-out map before any further await
-      if (!sseFanout.has(userId)) sseFanout.set(userId, new Set());
-      sseFanout.get(userId)!.add(res);
 
       // Start the shared subscriber lazily (only once across all connections)
       await ensureSharedSub();

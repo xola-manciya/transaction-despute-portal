@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { randomBytes, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createHmac, randomUUID, timingSafeEqual, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
@@ -60,7 +60,7 @@ const REFRESH_TOKEN_TTL = 7 * 24 * 60 * 60;
 
 /** Generates a ZA-style account number e.g. ZA-1234-5678-9012 */
 function generateAccountNumber(): string {
-  const seg = () => Math.floor(1000 + Math.random() * 9000).toString();
+  const seg = () => randomInt(1000, 10000).toString();
   return `ZA-${seg()}-${seg()}-${seg()}`;
 }
 
@@ -95,29 +95,33 @@ export class AuthService {
     // Hash password
     const passwordHash = await bcrypt.hash(body.password, 12);
 
-    // Insert user (role defaults to CUSTOMER in schema)
-    const [user] = await this.db
-      .insert(users)
-      .values({ email: body.email, passwordHash, name: body.name })
-      .returning({
-        id: users.id,
-        email: users.email,
-        name: users.name,
-        role: users.role,
+    // Wrap user + account creation in a single transaction so a failed account
+    // insert cannot leave an orphaned user row with no linked account.
+    const user = await this.db.transaction(async (tx) => {
+      const [newUser] = await tx
+        .insert(users)
+        .values({ email: body.email, passwordHash, name: body.name })
+        .returning({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+        });
+
+      if (!newUser) {
+        throw new AppError(500, 'INTERNAL_ERROR', 'Failed to create user');
+      }
+
+      await tx.insert(accounts).values({
+        userId: newUser.id,
+        accountNumber: generateAccountNumber(),
+        type: 'CHEQUE',
+        balance: '0.00',
+        currency: 'ZAR',
+        status: 'ACTIVE',
       });
 
-    if (!user) {
-      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to create user');
-    }
-
-    // Create default CHEQUE account
-    await this.db.insert(accounts).values({
-      userId: user.id,
-      accountNumber: generateAccountNumber(),
-      type: 'CHEQUE',
-      balance: '0.00',
-      currency: 'ZAR',
-      status: 'ACTIVE',
+      return newUser;
     });
 
     return this.generateTokenPair(user);

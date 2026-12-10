@@ -123,8 +123,8 @@ export class AgentService {
   }
 
   async getDisputeDetail(
-    _agentId: string,
-    _role: Role,
+    agentId: string,
+    role: Role,
     disputeId: string,
   ): Promise<AgentDisputeDetail> {
     // Fetch dispute
@@ -136,6 +136,11 @@ export class AgentService {
 
     if (!dispute) {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
+    }
+
+    // Only the assigned agent or an ADMIN may access the full dispute detail with PII
+    if (role !== 'ADMIN' && dispute.assignedTo !== agentId) {
+      throw new AppError(403, 'FORBIDDEN', 'You are not assigned to this dispute');
     }
 
     // Fetch history

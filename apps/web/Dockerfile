@@ -30,7 +30,7 @@ COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
 
 # V-035/V-039: Security headers + SPA routing
 RUN printf 'server {\n\
-  listen 80;\n\
+  listen 8080;\n\
   root /usr/share/nginx/html;\n\
   index index.html;\n\
 \n\
@@ -49,6 +49,15 @@ RUN printf 'server {\n\
   }\n\
 }\n' > /etc/nginx/conf.d/default.conf
 
-EXPOSE 80
+# Redirect nginx pid to /tmp (writable by any user) and fix ownership for non-root run
+RUN sed -i 's|pid /var/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf && \
+    chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d /usr/share/nginx/html
+
+USER nginx
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+  --retries=3 CMD wget -qO- http://localhost:8080 || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

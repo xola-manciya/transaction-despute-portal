@@ -1,15 +1,14 @@
 ﻿import { eq, desc, and, sql } from 'drizzle-orm';
-import { notifications } from '../../db/schema.js';
+import { notifications, outboxEvents } from '../../db/schema.js';
 import type { Db } from '../../db/index.js';
 import type { Redis } from 'ioredis';
 import { AppError } from '../../shared/errors.js';
-import { publishNotification } from './notifications.helper.js';
 import type { Notification, NotificationListResponse } from './notifications.schema.js';
 
 export class NotificationsService {
   constructor(
     private readonly db: Db,
-    private readonly redis: Redis,
+    private readonly _redis: Redis,
   ) {}
 
   async create(
@@ -38,13 +37,20 @@ export class NotificationsService {
         ? notification.createdAt.toISOString()
         : String(notification.createdAt);
 
-    // Push to SSE stream via Redis pub/sub
-    await publishNotification(this.redis, userId, {
-      id: notification.id,
-      title: notification.title,
-      body: notification.body,
-      disputeId: notification.disputeId ?? null,
-      createdAt,
+    // Route through the outbox so a Redis failure after DB insert does not
+    // silently drop the SSE push — the relay will retry until Redis is available.
+    await this.db.insert(outboxEvents).values({
+      eventType: 'notification_created',
+      payload: {
+        userId,
+        notification: {
+          id: notification.id,
+          title: notification.title,
+          body: notification.body,
+          disputeId: notification.disputeId ?? null,
+          createdAt,
+        },
+      },
     });
 
     return {
@@ -67,7 +73,7 @@ export class NotificationsService {
       .orderBy(desc(notifications.createdAt))
       .limit(100);
 
-    const unreadCount = rows.filter((r) => !r.read).length;
+    const unreadCount = await this.getUnreadCount(userId);
 
     return {
       data: rows.map((r) => ({
