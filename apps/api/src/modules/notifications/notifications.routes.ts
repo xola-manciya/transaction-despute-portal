@@ -36,6 +36,13 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       const dead = sharedSub;
       sharedSub = null;
       dead?.quit().catch(() => {});
+      // VF-007: Reconnect immediately if there are active SSE connections so
+      // in-flight clients don't silently lose messages after a Redis blip.
+      if (sseFanout.size > 0) {
+        setTimeout(() => void ensureSharedSub().catch((e) => {
+          fastify.log.error({ err: e }, 'SSE shared subscriber reconnect failed');
+        }), 1000);
+      }
     });
     await sharedSub.psubscribe('notifications:*');
   }

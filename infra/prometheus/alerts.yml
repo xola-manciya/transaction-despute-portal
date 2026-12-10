@@ -1,0 +1,67 @@
+groups:
+  - name: api_availability
+    rules:
+      - alert: APIHighErrorRate
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API error rate above 5%"
+          description: "More than 5% of requests are returning 5xx errors over the last 5 minutes."
+
+      - alert: APIHighLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API p95 latency above 2s"
+          description: "95th percentile response time has exceeded 2 seconds for 5 minutes."
+
+  - name: outbox_relay
+    rules:
+      - alert: OutboxDeadLetter
+        expr: increase(outbox_events_dead_letter_total[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox events exhausted all retry attempts"
+          description: "{{ $value }} outbox event(s) have been dead-lettered in the last 10 minutes."
+
+      - alert: OutboxLag
+        expr: |
+          count(outbox_events_pending_total) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox relay falling behind"
+          description: "More than 100 unprocessed outbox events for 5 minutes — relay may be stalled."
+
+  - name: auth_security
+    rules:
+      - alert: HighAuthFailureRate
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status="401"}[5m])) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of 401 Unauthorized responses"
+          description: "More than 10 auth failures per second — possible credential stuffing attack."
+
+      - alert: HighForbiddenRate
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status="403"}[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of 403 Forbidden responses"
+          description: "More than 5 forbidden responses per second — possible privilege escalation attempts."

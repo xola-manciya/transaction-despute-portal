@@ -114,10 +114,15 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
       schema: {
         body: refreshBodySchema,
         response: {
-          200: tokenResponseSchema,
+          200: z.union([
+            tokenResponseSchema,
+            // VF-002: If MFA was enabled after the refresh token was issued, the
+            // client must re-verify MFA before receiving a new access token.
+            z.object({ mfaRequired: z.literal(true), mfaToken: z.string() }),
+          ]),
         },
         tags: ['Auth'],
-        summary: 'Rotate refresh token and return new access token',
+        summary: 'Rotate refresh token and return new access token (MFA re-challenge if enrolled)',
       },
     },
     async (request, reply) => {
@@ -126,6 +131,11 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         throw new AppError(401, 'MISSING_REFRESH_TOKEN', 'Missing refresh token cookie');
       }
       const result = await authService.refresh(refreshToken);
+      if ('mfaRequired' in result) {
+        // Clear the consumed refresh token cookie — client must complete MFA then call /mfa/verify
+        reply.clearCookie(REFRESH_COOKIE_NAME, { path: '/' });
+        return reply.send({ mfaRequired: true, mfaToken: result.mfaToken });
+      }
       return reply
         .setCookie(REFRESH_COOKIE_NAME, result.refreshToken, {
           ...COOKIE_OPTIONS,

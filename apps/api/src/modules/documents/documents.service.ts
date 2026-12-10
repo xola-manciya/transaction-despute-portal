@@ -65,9 +65,14 @@ export class DocumentsService {
       throw new AppError(404, 'DISPUTE_NOT_FOUND', 'Dispute not found');
     }
 
-    // N-05: Allowlist — only AGENT/ADMIN bypass the ownership check
+    // N-05: Allowlist — only AGENT/ADMIN bypass the customer ownership check
     if (role !== 'AGENT' && role !== 'ADMIN' && dispute.userId !== userId) {
       throw new AppError(403, 'FORBIDDEN', 'You do not have access to this dispute');
+    }
+
+    // VF-003: Agents may only upload to disputes assigned to them
+    if (role === 'AGENT' && dispute.assignedTo !== userId) {
+      throw new AppError(403, 'FORBIDDEN', 'You are not assigned to this dispute');
     }
 
     // H-05: Customers may only upload when the dispute is awaiting more information
@@ -77,6 +82,12 @@ export class DocumentsService {
         'INVALID_DISPUTE_STATE',
         'Documents can only be uploaded when more information has been requested',
       );
+    }
+
+    // VF-004: Agents and admins may not upload to closed disputes
+    if ((role === 'AGENT' || role === 'ADMIN') &&
+        (dispute.status === 'RESOLVED' || dispute.status === 'REJECTED')) {
+      throw new AppError(422, 'INVALID_DISPUTE_STATE', 'Documents cannot be uploaded to a closed dispute');
     }
 
     // L-03: Do not echo the user-supplied content-type back in the error message.
@@ -260,7 +271,7 @@ export class DocumentsService {
   async list(userId: string, role: Role, disputeId: string): Promise<DocumentListResponse> {
     // Verify access
     const [dispute] = await this.db
-      .select({ id: disputes.id, userId: disputes.userId })
+      .select({ id: disputes.id, userId: disputes.userId, assignedTo: disputes.assignedTo })
       .from(disputes)
       .where(eq(disputes.id, disputeId))
       .limit(1);
@@ -272,6 +283,11 @@ export class DocumentsService {
     // N-05: Same allowlist pattern as upload
     if (role !== 'AGENT' && role !== 'ADMIN' && dispute.userId !== userId) {
       throw new AppError(403, 'FORBIDDEN', 'You do not have access to this dispute');
+    }
+
+    // VF-003: Agents may only list documents for disputes assigned to them
+    if (role === 'AGENT' && dispute.assignedTo !== userId) {
+      throw new AppError(403, 'FORBIDDEN', 'You are not assigned to this dispute');
     }
 
     const docs = await this.db

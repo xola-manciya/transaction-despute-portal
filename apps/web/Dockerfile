@@ -49,8 +49,12 @@ RUN printf 'server {\n\
   }\n\
 }\n' > /etc/nginx/conf.d/default.conf
 
+# VF-010: Accept the API base URL at build time so the CSP connect-src is not hardcoded to localhost
+ARG VITE_API_BASE_URL=http://localhost:3000
+
 # Redirect nginx pid to /tmp (writable by any user) and fix ownership for non-root run
-RUN sed -i 's|pid /var/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf && \
+RUN sed -i "s|http://localhost:3000|${VITE_API_BASE_URL}|g" /etc/nginx/conf.d/default.conf && \
+    sed -i 's|pid /var/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf && \
     chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx/conf.d /usr/share/nginx/html
 
 USER nginx

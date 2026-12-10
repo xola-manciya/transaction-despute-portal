@@ -168,7 +168,7 @@ export class AuthService {
     });
   }
 
-  async refresh(refreshToken: string): Promise<TokenPair> {
+  async refresh(refreshToken: string): Promise<TokenPair | { mfaRequired: true; mfaToken: string }> {
     const redisKey = `refresh:${refreshToken}`;
 
     // V-023: Atomically consume the old token so two concurrent refresh requests
@@ -180,13 +180,14 @@ export class AuthService {
       throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
     }
 
-    // Look up the user
+    // Look up the user, including mfaEnabled to detect post-login MFA enrolment
     const [user] = await this.db
       .select({
         id: users.id,
         email: users.email,
         name: users.name,
         role: users.role,
+        mfaEnabled: users.mfaEnabled,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -194,6 +195,15 @@ export class AuthService {
 
     if (!user) {
       throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token belongs to a deleted user');
+    }
+
+    // VF-002: If the user enabled MFA after the refresh token was issued, force
+    // MFA re-verification on the next token rotation so the new access token
+    // cannot bypass MFA by replaying an old refresh token.
+    if (user.mfaEnabled) {
+      const { token, jti } = signMfaToken(user.id);
+      await this.redis.set(`mfa:jti:${jti}`, '1', 'EX', MFA_TOKEN_TTL_SECONDS);
+      return { mfaRequired: true as const, mfaToken: token };
     }
 
     return this.generateTokenPair(user);

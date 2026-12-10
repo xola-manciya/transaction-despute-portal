@@ -1,7 +1,15 @@
 import { isNull, asc, eq, lt, and, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../db/index.js';
 import type { Redis } from 'ioredis';
 import { outboxEvents } from '../db/schema.js';
+
+// VF-018: Validate the outbox payload shape before destructuring to catch
+// malformed rows at runtime rather than producing a confusing TypeError.
+const NotificationPayloadSchema = z.object({
+  userId: z.string(),
+  notification: z.record(z.string(), z.unknown()),
+});
 
 const BATCH_SIZE = 10;
 const INTERVAL_MS = 1000;
@@ -94,10 +102,20 @@ export class OutboxRelay {
 
         for (const row of rows) {
           try {
-            const { userId, notification } = row.payload as {
-              userId: string;
-              notification: Record<string, unknown>;
-            };
+            // VF-018: Validate payload shape before destructuring
+            const parsed = NotificationPayloadSchema.safeParse(row.payload);
+            if (!parsed.success) {
+              this.log.error(
+                { eventId: row.id, issues: parsed.error.issues },
+                'outbox relay: invalid payload shape — skipping event',
+              );
+              await tx
+                .update(outboxEvents)
+                .set({ attempts: MAX_ATTEMPTS, failedAt: new Date() })
+                .where(eq(outboxEvents.id, row.id));
+              continue;
+            }
+            const { userId, notification } = parsed.data;
 
             await this.breaker.fire(() =>
               this.redis.publish(
@@ -117,10 +135,20 @@ export class OutboxRelay {
             if (err instanceof CircuitOpenError) {
               return;
             }
-            this.log.error(err, `outbox relay: failed to process event ${row.id}`);
+            const newAttempts = row.attempts + 1;
+            // VF-008: Log exhausted events prominently so they can be alerted on
+            // and triaged without scanning the full table.
+            if (newAttempts >= MAX_ATTEMPTS) {
+              this.log.error(
+                { eventId: row.id, eventType: row.eventType },
+                `outbox relay: event ${row.id} exhausted all ${MAX_ATTEMPTS} attempts — dead-letter`,
+              );
+            } else {
+              this.log.error(err, `outbox relay: failed to process event ${row.id}`);
+            }
             await tx
               .update(outboxEvents)
-              .set({ attempts: row.attempts + 1, failedAt: new Date() })
+              .set({ attempts: newAttempts, failedAt: new Date() })
               .where(eq(outboxEvents.id, row.id));
           }
         }

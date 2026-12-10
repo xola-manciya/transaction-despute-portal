@@ -52,10 +52,15 @@ export function useMfaVerify() {
   });
 }
 
+// VF-016: Register returns 201 (tokens) on success or 202 (silent conflict) when
+// the email is already taken. The caller must check for silentConflict before
+// accessing accessToken.
+export type RegisterResponse = LoginResponse | { silentConflict: true; message: string };
+
 export function useRegister() {
   return useMutation({
-    mutationFn: async (input: RegisterInput): Promise<LoginResponse> => {
-      const { data } = await apiClient.post<LoginResponse>('/api/v1/auth/register', input);
+    mutationFn: async (input: RegisterInput): Promise<RegisterResponse> => {
+      const { data } = await apiClient.post<RegisterResponse>('/api/v1/auth/register', input);
       return data;
     },
   });

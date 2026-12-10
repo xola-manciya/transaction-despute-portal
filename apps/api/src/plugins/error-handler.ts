@@ -47,6 +47,14 @@ const errorHandlerPlugin: FastifyPluginAsync = async (fastify) => {
     }
 
     if (isAppError(error)) {
+      // VF-015: Log auth failures so anomalous patterns (credential stuffing,
+      // token replay, privilege escalation attempts) are visible in the audit log.
+      if (error.statusCode === 401 || error.statusCode === 403) {
+        fastify.log.warn(
+          { code: error.code, method: request.method, url: request.url, requestId: request.id },
+          'Auth failure',
+        );
+      }
       return reply.status(error.statusCode).send({
         type: `https://portal.internal/errors/${error.code.toLowerCase().replace(/_/g, '-')}`,
         title: error.code

@@ -11,7 +11,8 @@ import {
   RequestMoreInfoSchema,
 } from './disputes.schema.js';
 import { authenticate, requireRole } from '../../shared/guards.js';
-import { checkIdempotency, storeIdempotency } from '../../shared/idempotency.js';
+import { checkIdempotency, reserveIdempotency, completeIdempotency, releaseIdempotency } from '../../shared/idempotency.js';
+import { AppError } from '../../shared/errors.js';
 
 export const routes: FastifyPluginAsyncZod = async (fastify) => {
   const disputesService = new DisputesService(fastify.db, fastify.redis);
@@ -35,10 +36,30 @@ export const routes: FastifyPluginAsyncZod = async (fastify) => {
         // H-02: scope by userId so keys cannot collide across customers
         const cached = await checkIdempotency<z.infer<typeof DisputeResponseSchema>>(fastify.redis, request.user.id, idempotencyKey);
         if (cached.cached) return reply.status(201).send(cached.data);
+
+        // VF-001: Reserve before creating — prevents two concurrent requests with the
+        // same key from both passing the GET check and both creating a dispute.
+        const reserved = await reserveIdempotency(fastify.redis, request.user.id, idempotencyKey);
+        if (!reserved) {
+          // Another request is in flight; re-check in case it already completed.
+          const retry = await checkIdempotency<z.infer<typeof DisputeResponseSchema>>(fastify.redis, request.user.id, idempotencyKey);
+          if (retry.cached) return reply.status(201).send(retry.data);
+          throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'A request with this idempotency key is already in progress');
+        }
       }
-      const dispute = await disputesService.create(request.user.id, request.body);
+
+      let dispute: z.infer<typeof DisputeResponseSchema>;
+      try {
+        dispute = await disputesService.create(request.user.id, request.body);
+      } catch (err) {
+        if (idempotencyKey) {
+          await releaseIdempotency(fastify.redis, request.user.id, idempotencyKey);
+        }
+        throw err;
+      }
+
       if (idempotencyKey) {
-        await storeIdempotency(fastify.redis, request.user.id, idempotencyKey, dispute);
+        await completeIdempotency(fastify.redis, request.user.id, idempotencyKey, dispute);
       }
       return reply.status(201).send(dispute);
     },

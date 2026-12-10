@@ -2,9 +2,15 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+rule_files:
+  - alerts.yml
+
 scrape_configs:
   - job_name: 'api'
     static_configs:
       - targets: ['api:3000']
     metrics_path: '/metrics'
     scrape_interval: 15s
+    # VF-009: Authenticate scrape requests so /metrics is not publicly readable
+    authorization:
+      credentials: $METRICS_TOKEN
